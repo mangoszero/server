@@ -606,6 +606,14 @@ void Spell::EffectDummy(SpellEffectIndex eff_idx)
                     }
 
                     unitTarget->CastSpell(unitTarget, 19832, true);
+
+                    // Mind Exhaustion: once the possession took hold, the
+                    // same player can't use the orb again for 60 seconds
+                    Unit* pCharm = unitTarget->GetCharm();
+                    if (pCharm && pCharm->HasAura(19832))
+                    {
+                        unitTarget->CastSpell(unitTarget, 23958, true);
+                    }
                     return;
                 }
                 case 20037:                                 // Explode Orb Effect
