@@ -29,6 +29,7 @@
 #include "Platform/Define.h"
 #include "Cell.h"
 #include "Map.h"
+#include <algorithm>
 #include <cmath>
 
 inline Cell::Cell(CellPair const& p)
@@ -95,12 +96,12 @@ template<class T, class CONTAINER>
     CellPair& begin_cell = area.low_bound;
     CellPair& end_cell = area.high_bound;
     // visit all cells, found in CalculateCellArea()
-    // if radius is known to reach cell area more than 4x4 then we should call optimized VisitCircle
-    // currently this technique works with MAX_NUMBER_OF_CELLS 16 and higher, with lower values
-    // there are nothing to optimize because SIZE_OF_GRID_CELL is too big...
+    // if the area is more than 5 cells wide both ways, the corners of the
+    // square are mostly outside the circle: VisitCircle visits only the cells
+    // the circle reaches
     if (((end_cell.x_coord - begin_cell.x_coord) > 4) && ((end_cell.y_coord - begin_cell.y_coord) > 4))
     {
-        VisitCircle(visitor, m, begin_cell, end_cell);
+        VisitCircle(visitor, m, begin_cell, end_cell, x, y, radius);
         return;
     }
 
@@ -126,55 +127,46 @@ template<class T, class CONTAINER>
 }
 
 template<class T, class CONTAINER>
-    inline void Cell::VisitCircle(TypeContainerVisitor<T, CONTAINER> &visitor, Map& m, const CellPair& begin_cell, const CellPair& end_cell) const
+    inline void Cell::VisitCircle(TypeContainerVisitor<T, CONTAINER> &visitor, Map& m, const CellPair& begin_cell, const CellPair& end_cell, float x, float y, float radius) const
 {
-    // here is an algorithm for 'filling' circum-squared octagon
-    uint32 x_shift = (uint32)ceilf((end_cell.x_coord - begin_cell.x_coord) * 0.3f - 0.5f);
-    // lets calculate x_start/x_end coords for central strip...
-    const uint32 x_start = begin_cell.x_coord + x_shift;
-    const uint32 x_end = end_cell.x_coord - x_shift;
-
-    // visit central strip with constant width...
-    for (uint32 x = x_start; x <= x_end; ++x)
+    // Visit the cells column by column. Within a column the circle is
+    // tallest at the column edge nearest to its centre, or across its centre
+    // in the centre's own column: visit the rows it covers there. Cell column
+    // cell_x covers world x from (cell_x - CENTER_GRID_CELL_ID) *
+    // SIZE_OF_GRID_CELL up to the next column, as MaNGOS::ComputeCellPair()
+    // assigns cells.
+    for (uint32 cell_x = begin_cell.x_coord; cell_x <= end_cell.x_coord; ++cell_x)
     {
-        for (uint32 y = begin_cell.y_coord; y <= end_cell.y_coord; ++y)
+        const double column_low = (double(cell_x) - CENTER_GRID_CELL_ID) * SIZE_OF_GRID_CELL;
+        const double column_high = column_low + SIZE_OF_GRID_CELL;
+
+        double dx = 0.0;
+        if (x < column_low)
         {
-            CellPair cell_pair(x, y);
+            dx = column_low - x;
+        }
+        else if (x > column_high)
+        {
+            dx = x - column_high;
+        }
+
+        if (dx > radius)
+        {
+            continue;
+        }
+
+        const float half_height = float(std::sqrt(double(radius) * radius - dx * dx));
+        const CellPair low = MaNGOS::ComputeCellPair(x, y - half_height).normalize();
+        const CellPair high = MaNGOS::ComputeCellPair(x, y + half_height).normalize();
+        const uint32 y_start = std::max(low.y_coord, begin_cell.y_coord);
+        const uint32 y_end = std::min(high.y_coord, end_cell.y_coord);
+
+        for (uint32 cell_y = y_start; cell_y <= y_end; ++cell_y)
+        {
+            CellPair cell_pair(cell_x, cell_y);
             Cell r_zone(cell_pair);
             r_zone.data.Part.nocreate = data.Part.nocreate;
             m.Visit(r_zone, visitor);
-        }
-    }
-
-    // if x_shift == 0 then we have too small cell area, which were already
-    // visited at previous step, so just return from procedure...
-    if (x_shift == 0)
-    {
-        return;
-    }
-
-    uint32 y_start = end_cell.y_coord;
-    uint32 y_end = begin_cell.y_coord;
-    // now we are visiting borders of an octagon...
-    for (uint32 step = 1; step <= (x_start - begin_cell.x_coord); ++step)
-    {
-        // each step reduces strip height by 2 cells...
-        y_end += 1;
-        y_start -= 1;
-        for (uint32 y = y_start; y >= y_end; --y)
-        {
-            // we visit cells symmetrically from both sides, heading from center to sides and from up to bottom
-            // e.g. filling 2 trapezoids after filling central cell strip...
-            CellPair cell_pair_left(x_start - step, y);
-            Cell r_zone_left(cell_pair_left);
-            r_zone_left.data.Part.nocreate = data.Part.nocreate;
-            m.Visit(r_zone_left, visitor);
-
-            // right trapezoid cell visit
-            CellPair cell_pair_right(x_end + step, y);
-            Cell r_zone_right(cell_pair_right);
-            r_zone_right.data.Part.nocreate = data.Part.nocreate;
-            m.Visit(r_zone_right, visitor);
         }
     }
 }
