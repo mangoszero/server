@@ -264,7 +264,9 @@ struct Cell
     template<class T> static void VisitAllObjects(float x, float y, Map* map, T& visitor, float radius, bool dont_load = true);
 
     private:
-        template<class T, class CONTAINER> void VisitCircle(TypeContainerVisitor<T, CONTAINER> &, Map&, const CellPair& , const CellPair&) const;
+        /// Visits every cell between begin and end that the circle of
+        /// `radius` around (x, y) reaches.
+        template<class T, class CONTAINER> void VisitCircle(TypeContainerVisitor<T, CONTAINER> &, Map&, const CellPair& , const CellPair&, float x, float y, float radius) const;
 };
 
 #endif
