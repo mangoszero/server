@@ -1525,6 +1525,7 @@ void SpellMgr::ModDBCSpellAttributes()
 
     list_spell_id.push_back(20647);
     list_spell_id.push_back(16870);
+    list_spell_id.push_back(9991);
 
     for (std::list<uint32>::iterator it = list_spell_id.begin(); it != list_spell_id.end(); ++it)
     {
@@ -1545,6 +1546,16 @@ void SpellMgr::ModDBCSpellAttributes()
                 break;
             case 16870:
                 spellInfo->ProcFlags = PROC_FLAG_NONE;
+                break;
+            // Touch of Zanzil (lockbox trap of quest 2478). The DBC's second
+            // effect is SPELL_AURA_MOD_STEALTH -50, which the core handles as
+            // real stealth: the debuff stealths the rogue, and the first
+            // stealth-breaking action (a mount, any cast, damage) removes the
+            // whole 7-day debuff. Make it a dispel immunity to stealth instead,
+            // as VMaNGOS does: it stays until cured and blocks Stealth.
+            case 9991:
+                spellInfo->EffectAura[EFFECT_INDEX_1] = SPELL_AURA_DISPEL_IMMUNITY;
+                spellInfo->EffectMiscValue[EFFECT_INDEX_1] = DISPEL_STEALTH;
                 break;
         }
     }
