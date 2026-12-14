@@ -318,8 +318,12 @@ void Spell::EffectTransmitted(SpellEffectIndex eff_idx)
             fx = near_.x;
             fy = near_.y;
 
+            // The probe has the bobber's x/y but the caster's height, which from a
+            // bank or a dock is above the surface. Any liquid in that column will do,
+            // above or below the probe; IsInWater would only accept it below.
             GridMapLiquidData liqData;
-            if (!m_caster->GetMap()->GetTerrain()->IsInWater(fx, fy, m_caster->Where().Z() + 1.f, &liqData))
+            if (m_caster->GetMap()->GetTerrain()->getLiquidStatus(fx, fy, m_caster->Where().Z() + 1.f,
+                    MAP_ALL_LIQUIDS, &liqData) == LIQUID_MAP_NO_WATER)
             {
                 SendCastResult(SPELL_FAILED_NOT_FISHABLE);
                 SendChannelUpdate(0);
