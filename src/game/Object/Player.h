@@ -1390,16 +1390,6 @@ class Player : public Unit
         // Remove the player's pet
         void RemovePet(PetSaveMode mode) { m_petMgr.Remove(mode); }
 
-        // Remove the player's mini pet
-        void RemoveMiniPet();
-        Pet* GetMiniPet() const override;
-
-        // Set the player's mini pet (used only in Pet::Unsummon/Spell::DoSummon)
-        void _SetMiniPet(Pet* pet)
-        {
-            m_miniPetGuid = pet ? pet->GetObjectGuid() : ObjectGuid();
-        }
-
         // Player communication methods
         void Say(const std::string& text, const uint32 language);
         void Yell(const std::string& text, const uint32 language);
@@ -3993,8 +3983,6 @@ class Player : public Unit
         Group* m_groupInvite; // Group invite
         uint32 m_groupUpdateMask; // Group update mask
         uint64 m_auraUpdateMask; // Aura update mask
-
-        ObjectGuid m_miniPetGuid; // Mini pet GUID
 
         // Player summoning
         time_t m_summon_expire; // Summon expire time

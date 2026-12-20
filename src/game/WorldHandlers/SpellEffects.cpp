@@ -938,7 +938,7 @@ void Spell::EffectSummonCritter(SpellEffectIndex eff_idx)
         critter->SetDuration(duration);
     }
 
-    player->_SetMiniPet(critter);
+    player->SetMiniPet(critter);
 
     map->Add((Creature*)critter);
 

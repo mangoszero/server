@@ -41,6 +41,7 @@
 #include "SpellMgr.h"
 #include "GossipDef.h"
 #include "Player.h"
+#include "Pet.h"
 #include "GameEventMgr.h"
 #include "PoolManager.h"
 #include "Opcodes.h"
@@ -1858,20 +1859,64 @@ bool Creature::LoadFromDB(uint32 guidlow, Map* map)
         GetMap()->GetCreatureLinkingHolder()->DoCreatureLinkingEvent(LINKING_EVENT_RESPAWN, this);
     }
 
-    // check if it is rabbit day
-    if (IsAlive() && sWorld.getConfig(CONFIG_UINT32_RABBIT_DAY))
-    {
-        time_t rabbit_day = time_t(sWorld.getConfig(CONFIG_UINT32_RABBIT_DAY));
-        std::tm rabbit_day_tm = safe_localtime(rabbit_day);
-        std::tm now_tm = safe_localtime(sWorld.GetGameTime());
-
-        if (now_tm.tm_mon == rabbit_day_tm.tm_mon && now_tm.tm_mday == rabbit_day_tm.tm_mday)
-        {
-            CastSpell(this, 10710 + urand(0, 2), true);
-        }
-    }
+    SummonRabbitDayCompanion();
 
     return true;
+}
+
+/**
+ * @brief Gives the creature a companion rabbit if today is the configured Rabbit Day.
+ *
+ * The rabbit is created here instead of by its companion spell (10710-10712): a spell
+ * would report it to the creature's script through JustSummoned(), where many scripts
+ * take whatever arrives for a combat add.
+ */
+void Creature::SummonRabbitDayCompanion()
+{
+    uint32 const configuredDay = sWorld.getConfig(CONFIG_UINT32_RABBIT_DAY);
+    if (!configuredDay || !IsAlive() || (GetCreatureInfo()->ExtraFlags & CREATURE_FLAG_EXTRA_INVISIBLE))
+    {
+        return;
+    }
+
+    std::tm const rabbitDay = safe_localtime(time_t(configuredDay));
+    std::tm const today = safe_localtime(sWorld.GetGameTime());
+    if (today.tm_mon != rabbitDay.tm_mon || today.tm_mday != rabbitDay.tm_mday)
+    {
+        return;
+    }
+
+    // Cottontail Rabbit, Spotted Rabbit, Snowshoe Rabbit
+    static uint32 const rabbitEntries[] = { 7558, 7559, 7560 };
+    uint32 const entry = rabbitEntries[urand(0, 2)];
+
+    CreatureInfo const* cInfo = ObjectMgr::GetCreatureTemplate(entry);
+    if (!cInfo)
+    {
+        sLog.outErrorDb("Creature::SummonRabbitDayCompanion: creature entry %u not found.", entry);
+        return;
+    }
+
+    Map* map = GetMap();
+    CreatureCreatePos pos(this, Where().Facing());
+
+    Pet* rabbit = new Pet(MINI_PET);
+    if (!rabbit->Create(map->GenerateLocalLowGuid(HIGHGUID_PET), pos, cInfo, sObjectMgr.GeneratePetNumber()))
+    {
+        delete rabbit;
+        return;
+    }
+
+    rabbit->SetSpawn(pos);
+    rabbit->SetOwnerGuid(GetObjectGuid());
+    rabbit->SetCreatorGuid(GetObjectGuid());
+    rabbit->setFaction(getFaction());
+    rabbit->SelectLevel();
+
+    SetMiniPet(rabbit);
+
+    map->Add((Creature*)rabbit);
+    rabbit->AIM_Initialize();
 }
 
 /**

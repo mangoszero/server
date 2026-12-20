@@ -732,9 +732,10 @@ SD3ErrorLogFile              = "scriptdev3-errors.log"
 #        Default: 20
 #
 #   RabbitDay
-#        Set to Rabbit Day (date in unix time), only the day and month are considered, the year is not important
+#        On this day every living creature gets a companion rabbit when it is loaded into the world
+#        Date in unix time, read in the server's time zone; only the day and month are considered, the year is not important
 #        Default: 0 (off)
-#        Suggested: 954547200 (April 1st, 2000)
+#        Suggested: 954590400 (April 1st, 2000, noon UTC)
 #
 #    Instance.IgnoreLevel
 #        Ignore level requirement to enter instance
