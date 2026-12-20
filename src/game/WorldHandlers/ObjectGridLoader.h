@@ -68,6 +68,8 @@ class ObjectGridUnloader
 
         void MoveToRespawnN();
         void MoveToRespawnCell(uint32 cellX, uint32 cellY);
+        void UnsummonCreaturePetsN();
+        void UnsummonCreaturePets(GridType& grid);
         void UnloadN()
         {
             for (unsigned int x = 0; x < MAX_NUMBER_OF_CELLS; ++x)

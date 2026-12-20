@@ -1745,6 +1745,9 @@ void Map::UnloadCell(NGridType* grid, uint32 cellX, uint32 cellY)
     // relocate creatures whose respawn point is in a different grid (mirrors grid unload)
     ObjectGridUnloader unloader(*grid);
     unloader.MoveToRespawnCell(cellX, cellY);
+
+    // pets are world objects: Unload() would leave them behind in the unloaded cell
+    unloader.UnsummonCreaturePets((*grid)(cellX, cellY));
     RemoveAllObjectsInRemoveList();
 
     // delete remaining objects in the cell (saves respawn time, removes from world)
@@ -1815,6 +1818,9 @@ bool Map::UnloadGrid(const uint32& x, const uint32& y, bool pForce)
 
         // move creatures to respawn grids if this is diff.grid or to remove list
         unloader.MoveToRespawnN();
+
+        // pets are world objects: UnloadN() would leave them behind in the deleted grid
+        unloader.UnsummonCreaturePetsN();
 
         // Finish remove and delete all creatures with delayed remove before unload
         RemoveAllObjectsInRemoveList();
