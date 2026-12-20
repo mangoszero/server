@@ -4777,32 +4777,6 @@ void Player::SetFFAPvP(bool state)
 }
 
 
-/**
- * @brief Unsummons the player's active mini-pet.
- */
-void Player::RemoveMiniPet()
-{
-    if (Pet* pet = GetMiniPet())
-    {
-        pet->Unsummon(PET_SAVE_AS_DELETED);
-    }
-}
-
-/**
- * @brief Retrieves the player's currently summoned mini-pet.
- *
- * @return The mini-pet instance, or NULL if none is active.
- */
-Pet* Player::GetMiniPet() const
-{
-    if (m_miniPetGuid.IsEmpty())
-    {
-        return NULL;
-    }
-
-    return GetMap()->GetPet(m_miniPetGuid);
-}
-
 
 
 

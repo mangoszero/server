@@ -3272,10 +3272,14 @@ class Unit : public WorldObject
         void SetChannelObjectGuid(ObjectGuid targetGuid) { SetGuidValue(UNIT_FIELD_CHANNEL_OBJECT, targetGuid); }
 
         /**
-         * Returns the currently spawned minipet, this has an implementation in \ref Player
-         * @return the current \ref Pet for this \ref Player
+         * Returns the currently spawned minipet
+         * @return the current minipet of this \ref Unit, or NULL if it has none
          */
-        virtual Pet* GetMiniPet() const { return NULL; }    // overwrited in Player
+        Pet* GetMiniPet() const;
+        /// Sets the minipet, used only in \ref Pet::Unsummon and where the minipet is summoned
+        void SetMiniPet(Unit* pet) { m_miniPetGuid = pet ? pet->GetObjectGuid() : ObjectGuid(); }
+        /// Unsummons the current minipet, if there is one
+        void RemoveMiniPet();
 
         /**
          * Gets either the current charmer (ie mind control) or the owner of this \ref Unit
@@ -4180,6 +4184,8 @@ class Unit : public WorldObject
         ComboPointHolderSet m_ComboPointHolders;
 
         GuidSet m_guardianPets;
+
+        ObjectGuid m_miniPetGuid;
 
         ObjectGuid m_TotemSlot[MAX_TOTEM_SLOT];
 
