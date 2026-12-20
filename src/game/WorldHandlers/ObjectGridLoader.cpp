@@ -50,6 +50,7 @@
 #include "ObjectMgr.h"
 #include "MapPersistentStateMgr.h"
 #include "Creature.h"
+#include "Pet.h"
 #include "DynamicObject.h"
 #include "Corpse.h"
 #include "World.h"
@@ -434,6 +435,70 @@ void ObjectGridUnloader::MoveToRespawnCell(uint32 cellX, uint32 cellY)
 {
     ObjectGridRespawnMover mover(true);
     mover.Move(i_grid(cellX, cellY));
+}
+
+/**
+ * @class CreaturePetUnsummoner
+ * @brief Helper to unsummon the pets of creatures before their cell is unloaded
+ *
+ * Pets are world objects, so ObjectGridUnloader does not delete them. A pet can
+ * stand in another cell than its owner; if it is left behind when that cell is
+ * unloaded, it is no longer updated and Map::Remove() can never free it.
+ *
+ * The pets of players are left alone, they are saved and removed by their owner.
+ */
+class CreaturePetUnsummoner
+{
+    public:
+        template<class T> void Visit(GridRefManager<T>&) {}
+
+        /**
+         * @brief Unsummon every pet in the cell that does not belong to a player
+         * @param m Creature container of the world objects
+         */
+        void Visit(CreatureMapType& m);
+};
+
+void
+CreaturePetUnsummoner::Visit(CreatureMapType& m)
+{
+    // Unsummon() only queues the pet for removal, so the container does not change here
+    for (CreatureMapType::iterator iter = m.begin(); iter != m.end(); ++iter)
+    {
+        Creature* c = iter->getSource();
+
+        // a pet that is already queued for removal is no longer in world
+        if (c->IsPet() && c->IsInWorld() && !c->GetOwnerGuid().IsPlayer())
+        {
+            ((Pet*)c)->Unsummon(PET_SAVE_AS_DELETED);
+        }
+    }
+}
+
+/**
+ * @brief Queues the creature-owned pets in every cell of the grid for removal.
+ */
+void ObjectGridUnloader::UnsummonCreaturePetsN()
+{
+    for (unsigned int x = 0; x < MAX_NUMBER_OF_CELLS; ++x)
+    {
+        for (unsigned int y = 0; y < MAX_NUMBER_OF_CELLS; ++y)
+        {
+            UnsummonCreaturePets(i_grid(x, y));
+        }
+    }
+}
+
+/**
+ * @brief Queues the creature-owned pets in a single cell for removal.
+ *
+ * @param grid The cell that is about to be unloaded.
+ */
+void ObjectGridUnloader::UnsummonCreaturePets(GridType& grid)
+{
+    CreaturePetUnsummoner unsummoner;
+    TypeContainerVisitor<CreaturePetUnsummoner, WorldTypeMapContainer > visitor(unsummoner);
+    grid.Visit(visitor);
 }
 
 void
