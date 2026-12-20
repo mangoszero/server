@@ -2250,7 +2250,13 @@ bool Map::ActiveObjectsNearGrid(uint32 x, uint32 y) const
  */
 void Map::AddToActive(WorldObject* obj)
 {
-    m_activeNonPlayers.insert(obj);
+    // One lock on the spawn grid per object. A creature that becomes active in its
+    // own AddToWorld() is added there, and again by the code that put it on the map.
+    if (!m_activeNonPlayers.insert(obj).second)
+    {
+        return;
+    }
+
     Cell cell = Cell(MaNGOS::ComputeCellPair(obj->Where().X(), obj->Where().Y()));
     EnsureGridLoadedAtEnter(cell); // player==null → envelope when CellEnvelopeLoad is on
     MaybePromoteEnvelopeGridForPlayer(cell.GridX(), cell.GridY());
@@ -2288,29 +2294,32 @@ void Map::AddToActive(WorldObject* obj)
  */
 void Map::RemoveFromActive(WorldObject* obj)
 {
-    // Map::Update for active object in proccess
-    if (m_activeNonPlayersIter != m_activeNonPlayers.end())
+    ActiveNonPlayers::iterator itr = m_activeNonPlayers.find(obj);
+    if (itr == m_activeNonPlayers.end())
     {
-        ActiveNonPlayers::iterator itr = m_activeNonPlayers.find(obj);
-        if (itr == m_activeNonPlayersIter)
-        {
-            ++m_activeNonPlayersIter;
-        }
+        return;                                             // never added, so it holds no lock
+    }
 
-        if (itr != m_activeNonPlayers.end())
-        {
-            m_activeNonPlayers.erase(itr);
-        }
-    }
-    else
+    // Map::Update for active object in proccess
+    if (itr == m_activeNonPlayersIter)
     {
-        m_activeNonPlayers.erase(obj);
+        ++m_activeNonPlayersIter;
     }
+
+    m_activeNonPlayers.erase(itr);
 
     // also allow unloading spawn grid
     if (obj->GetTypeId() == TYPEID_UNIT)
     {
         Creature* c = (Creature*)obj;
+
+        // and the grid it is in now: a creature that changed cell while it was active
+        // is counted there, and nothing takes it off that count once it is inactive
+        Cell const& cell = c->GetCurrentCell();
+        if (NGridType* grid = getNGrid(cell.GridX(), cell.GridY()))
+        {
+            (*grid)(cell.CellX(), cell.CellY()).RemoveActiveObject(c);
+        }
 
         if (!c->IsPet() && c->HasStaticDBSpawnData())
         {
