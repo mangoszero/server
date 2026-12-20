@@ -105,6 +105,16 @@ class Grid
             return i_gridContainer.template remove<SPECIFIC_OBJECT>(obj);
         }
 
+        /**
+         * @brief Stops counting an object that stays in the grid as active.
+         *
+         * @param obj
+         */
+        void RemoveActiveObject(const void* obj)
+        {
+            m_activeGridObjects.erase(obj);
+        }
+
         template<class T>
         void Visit(TypeContainerVisitor<T, GRID_CONTAINER>& visitor)
         {
