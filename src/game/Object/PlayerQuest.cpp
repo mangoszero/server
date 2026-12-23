@@ -2044,8 +2044,9 @@ void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid)
             continue;
         }
         // just if !ingroup || !noraidgroup || raidgroup
+        // the battleground raid does not block credit (battleground quests are not raid quests)
         QuestStatusData& q_status = mQuestStatus[questid];
-        if (q_status.m_status == QUEST_STATUS_INCOMPLETE && (!GetGroup() || !GetGroup()->isRaidGroup() || qInfo->IsAllowedInRaid()))
+        if (q_status.m_status == QUEST_STATUS_INCOMPLETE && (!GetGroup() || !GetGroup()->isRaidGroup() || qInfo->IsAllowedInRaid() || InBattleGround()))
         {
             if (qInfo->HasSpecialFlag(QUEST_SPECIAL_FLAG_KILL_OR_CAST))
             {
