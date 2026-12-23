@@ -181,6 +181,30 @@ enum BG_AB_Sounds
     BG_AB_SOUND_NEAR_VICTORY            = 8456
 };
 
+/**
+ * @brief Quest credit markers for a valid click on a node banner.
+ *
+ * They count for "The Battle for Arathi Basin!" quests (8105, 8120, 8166-8171).
+ */
+enum BG_AB_NodeCredit
+{
+    BG_AB_NODE_STABLES_CREDIT       = 15001,
+    BG_AB_NODE_BLACKSMITH_CREDIT    = 15002,
+    BG_AB_NODE_FARM_CREDIT          = 15003,
+    BG_AB_NODE_LUMBER_MILL_CREDIT   = 15004,
+    BG_AB_NODE_GOLD_MINE_CREDIT     = 15005
+};
+
+/// Quest credit marker of each node, in BG_AB_Nodes order.
+const uint32 BG_AB_NodeCredits[BG_AB_NODES_MAX] =
+{
+    BG_AB_NODE_STABLES_CREDIT,
+    BG_AB_NODE_BLACKSMITH_CREDIT,
+    BG_AB_NODE_FARM_CREDIT,
+    BG_AB_NODE_LUMBER_MILL_CREDIT,
+    BG_AB_NODE_GOLD_MINE_CREDIT
+};
+
 #define AB_NORMAL_HONOR_INTERVAL        330
 #define AB_WEEKEND_HONOR_INTERVAL       200
 #define AB_NORMAL_REPUTATION_INTERVAL   330
@@ -190,9 +214,10 @@ enum BG_AB_Sounds
 const uint32 BG_AB_TickIntervals[6] = { 0, 12000, 9000, 6000, 3000, 1000 }; /**< Tick intervals for different number of captured nodes */
 const uint32 BG_AB_TickPoints[6] = { 0, 10, 10, 10, 10, 30 }; /**< Points given for different number of captured nodes */
 
-// Honor granted depending on player's level
-const uint32 BG_AB_PerTickHonor[MAX_BATTLEGROUND_BRACKETS] = { 24, 41, 68, 113, 189, 198 }; /**< Honor per tick for different level brackets */
-const uint32 BG_AB_WinMatchHonor[MAX_BATTLEGROUND_BRACKETS] = { 24, 41, 68, 113, 189, 198 }; /**< Honor for winning a match for different level brackets */
+// Honor granted depending on player's level. Brackets start at the BG minimum
+// level (20 for Arathi Basin): 20-29, 30-39, 40-49, 50-59, 60, unused.
+const uint32 BG_AB_PerTickHonor[MAX_BATTLEGROUND_BRACKETS] = { 41, 68, 113, 189, 198, 198 }; /**< Honor per tick for different level brackets */
+const uint32 BG_AB_WinMatchHonor[MAX_BATTLEGROUND_BRACKETS] = { 41, 68, 113, 189, 198, 198 }; /**< Honor for winning a match for different level brackets */
 
 // WorldSafeLocs ids for 5 nodes, and for ally, and horde starting location
 const uint32 BG_AB_GraveyardIds[7] = { 895, 894, 893, 897, 896, 898, 899 }; /**< Graveyard IDs for nodes and starting locations */
