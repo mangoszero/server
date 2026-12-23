@@ -60,7 +60,6 @@
 #define BG_AV_SNOWFALL_FIRSTCAP             300000          // 5 minutes but i also have seen 4:05
 
 #define BG_AV_SCORE_INITIAL_POINTS          600
-#define BG_AV_SCORE_NEAR_LOSE               120
 
 // description: KILL = bonushonor kill one kill is 21honor worth at 0
 // REP reputation, RES = resources a team will lose
@@ -266,38 +265,38 @@ const uint32 BG_AV_MineWorldStates[2][BG_AV_TEAMS_COUNT] = /**< alliance_control
     {1355, 1356, 1357}     ///< South mine world states
 };
 
-const uint32 BG_AV_NodeWorldStates[BG_AV_NODES_MAX][4] = /**< alliance_control alliance_assault h_control h_assault */
+const uint32 BG_AV_NodeWorldStates[BG_AV_NODES_MAX][4] = /**< alliance_assault alliance_control h_assault h_control (index: team * BG_AV_MAX_STATES + state) */
 {
     // Stormpike first aid station
-    {1326, 1325, 1328, 1327},    ///< Alliance control, assault, Horde control, assault
+    {1326, 1325, 1328, 1327},    ///< Alliance assault, control, Horde assault, control
     // Stormpike Graveyard
-    {1335, 1333, 1336, 1334},    ///< Alliance control, assault, Horde control, assault
+    {1335, 1333, 1336, 1334},    ///< Alliance assault, control, Horde assault, control
     // Stoneheart Grave
-    {1304, 1302, 1303, 1301},    ///< Alliance control, assault, Horde control, assault
+    {1304, 1302, 1303, 1301},    ///< Alliance assault, control, Horde assault, control
     // Snowfall Grave
-    {1343, 1341, 1344, 1342},    ///< Alliance control, assault, Horde control, assault
+    {1343, 1341, 1344, 1342},    ///< Alliance assault, control, Horde assault, control
     // Iceblood grave
-    {1348, 1346, 1349, 1347},    ///< Alliance control, assault, Horde control, assault
+    {1348, 1346, 1349, 1347},    ///< Alliance assault, control, Horde assault, control
     // Frostwolf Grave
-    {1339, 1337, 1340, 1338},    ///< Alliance control, assault, Horde control, assault
+    {1339, 1337, 1340, 1338},    ///< Alliance assault, control, Horde assault, control
     // Frostwolf Hut
-    {1331, 1329, 1332, 1330},    ///< Alliance control, assault, Horde control, assault
+    {1331, 1329, 1332, 1330},    ///< Alliance assault, control, Horde assault, control
     // Dunbaldar South Bunker
-    {1375, 1361, 1378, 1370},    ///< Alliance control, assault, Horde control, assault
+    {1375, 1361, 1378, 1370},    ///< Alliance assault, control, Horde assault, control
     // Dunbaldar North Bunker
-    {1374, 1362, 1379, 1371},    ///< Alliance control, assault, Horde control, assault
+    {1374, 1362, 1379, 1371},    ///< Alliance assault, control, Horde assault, control
     // Icewing Bunker
-    {1376, 1363, 1380, 1372},    ///< Alliance control, assault, Horde control, assault
+    {1376, 1363, 1380, 1372},    ///< Alliance assault, control, Horde assault, control
     // Stoneheart Bunker
-    {1377, 1364, 1381, 1373},    ///< Alliance control, assault, Horde control, assault
+    {1377, 1364, 1381, 1373},    ///< Alliance assault, control, Horde assault, control
     // Iceblood Tower
-    {1390, 1368, 1395, 1385},    ///< Alliance control, assault, Horde control, assault
+    {1390, 1368, 1395, 1385},    ///< Alliance assault, control, Horde assault, control
     // Tower Point
-    {1389, 1367, 1394, 1384},    ///< Alliance control, assault, Horde control, assault
+    {1389, 1367, 1394, 1384},    ///< Alliance assault, control, Horde assault, control
     // Frostwolf East
-    {1388, 1366, 1393, 1383},    ///< Alliance control, assault, Horde control, assault
+    {1388, 1366, 1393, 1383},    ///< Alliance assault, control, Horde assault, control
     // Frostwolf West
-    {1387, 1365, 1392, 1382},    ///< Alliance control, assault, Horde control, assault
+    {1387, 1365, 1392, 1382},    ///< Alliance assault, control, Horde assault, control
 };
 
 #define BG_AV_MAX_GRAVETYPES 4
@@ -330,7 +329,13 @@ enum BG_AV_QuestIds
     BG_AV_QUEST_A_RIDER_HIDE    = 7026,                     ///< Alliance rider hide quest
     BG_AV_QUEST_H_RIDER_HIDE    = 7002,                     ///< Horde rider hide quest
     BG_AV_QUEST_A_RIDER_TAME    = 7027,                     ///< Alliance rider tame quest
-    BG_AV_QUEST_H_RIDER_TAME    = 7001                      ///< Horde rider tame quest
+    BG_AV_QUEST_H_RIDER_TAME    = 7001,                     ///< Horde rider tame quest
+    BG_AV_QUEST_A_GRAVEYARD     = 7081,                     ///< Alterac Valley Graveyards (Alliance)
+    BG_AV_QUEST_H_GRAVEYARD     = 7082,                     ///< The Graveyards of Alterac (Horde)
+    BG_AV_QUEST_A_TOWER         = 7102,                     ///< Towers and Bunkers (Alliance)
+    BG_AV_QUEST_H_TOWER         = 7101,                     ///< Towers and Bunkers (Horde)
+    BG_AV_QUEST_A_MINE          = 7122,                     ///< Capture a Mine (Alliance)
+    BG_AV_QUEST_H_MINE          = 7124                      ///< Capture a Mine (Horde)
 };
 
 /**
@@ -649,6 +654,14 @@ class BattleGroundAV : public BattleGround
          */
         void ChangeMineOwner(uint8 mine, BattleGroundAVTeamIndex teamIdx);
 
+        /**
+         * @brief Gives every player in the battleground who has the quest
+         * (and has not completed it) the credit for its objectives.
+         *
+         * @param questId The quest.
+         */
+        void CompleteQuestForAll(uint32 questId);
+
         /* World state handling functions */
 
         /**
@@ -684,8 +697,6 @@ class BattleGroundAV : public BattleGround
         BattleGroundAVTeamIndex m_Mine_PrevOwner[BG_AV_MAX_MINES]; /**< The previous owner of each mine. */
         int32 m_Mine_Timer[BG_AV_MAX_MINES]; /**< The timer for each mine. */
         uint32 m_Mine_Reclaim_Timer[BG_AV_MAX_MINES]; /**< The reclaim timer for each mine. */
-
-        bool m_IsInformedNearLose[PVP_TEAM_COUNT]; /**< Whether each team has been informed of a near loss. */
 
         uint32 m_HonorMapComplete; /**< The honor for completing the map. */
         uint32 m_RepTowerDestruction; /**< The reputation for destroying a tower. */

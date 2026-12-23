@@ -49,6 +49,7 @@
 #include "Creature.h"
 #include "GameObject.h"
 #include "Language.h"
+#include "ObjectMgr.h"
 #include "WorldPacket.h"
 // TODO REMOVE this when graveyard handling for pvp is updated
 #include "DBCStores.h"
@@ -182,7 +183,7 @@ void BattleGroundAV::HandleQuestComplete(uint32 questid, Player* player)
 
     uint32 reputation = 0;                                  // reputation for the whole team (other reputation must be done in db)
     // TODO add events (including quest not available anymore, next quest availabe, go/npc de/spawning)
-    sLog.outError("BattleGroundAV: Quest %i completed", questid);
+    DEBUG_LOG("BattleGroundAV: Quest %i completed", questid);
     switch (questid)
     {
         case BG_AV_QUEST_A_SCRAPS1:
@@ -225,7 +226,7 @@ void BattleGroundAV::HandleQuestComplete(uint32 questid, Player* player)
         case BG_AV_QUEST_H_COMMANDER3:
             m_Team_QuestStatus[teamIdx][3]++;
             reputation = 5;
-            if (m_Team_QuestStatus[teamIdx][1] == 30)
+            if (m_Team_QuestStatus[teamIdx][3] == 30)
             {
                 DEBUG_LOG("BattleGroundAV: Quest %i completed (need to implement some events here", questid);
             }
@@ -309,11 +310,10 @@ void BattleGroundAV::HandleQuestComplete(uint32 questid, Player* player)
 /**
  * @brief Updates team score in Alterac Valley.
  *
- * Manages reinforcement points and win conditions:
- * - Negative points remove reinforcements
- * - Positive points add reinforcements
- * - Ends battle when team runs out
- * - Shows near-loss warnings
+ * Tracks the reinforcement points: negative points remove reinforcements,
+ * positive points add them. Reinforcements came with patch 2.3: in 1.12 they
+ * neither end the battle nor are shown to the client (only a general's death
+ * ends it), so the score just stops at 0.
  *
  * @param teamIdx The team index to update
  * @param points The points to add (negative removes reinforcements)
@@ -324,20 +324,9 @@ void BattleGroundAV::UpdateScore(PvpTeamIndex teamIdx, int32 points)
     MANGOS_ASSERT(teamIdx == TEAM_INDEX_ALLIANCE || teamIdx == TEAM_INDEX_HORDE);
     m_TeamScores[teamIdx] += points;                      // m_TeamScores is int32 - so no problems here
 
-    if (points < 0)
+    if (m_TeamScores[teamIdx] < 0)
     {
-        if (m_TeamScores[teamIdx] < 1)
-        {
-            m_TeamScores[teamIdx] = 0;
-            // other team will win:
-            EndBattleGround((teamIdx == TEAM_INDEX_ALLIANCE) ? HORDE : ALLIANCE);
-        }
-        else if (!m_IsInformedNearLose[teamIdx] && m_TeamScores[teamIdx] < BG_AV_SCORE_NEAR_LOSE)
-        {
-            SendMessageToAll((teamIdx == TEAM_INDEX_HORDE) ? LANG_BG_AV_H_NEAR_LOSE : LANG_BG_AV_A_NEAR_LOSE, CHAT_MSG_BG_SYSTEM_NEUTRAL);
-            PlaySoundToAll(BG_AV_SOUND_NEAR_LOSE);
-            m_IsInformedNearLose[teamIdx] = true;
-        }
+        m_TeamScores[teamIdx] = 0;
     }
     // must be called here, else it could display a negative value
     UpdateWorldState(((teamIdx == TEAM_INDEX_HORDE) ? BG_AV_Horde_Score : BG_AV_Alliance_Score), m_TeamScores[teamIdx]);
@@ -648,6 +637,16 @@ void BattleGroundAV::EventPlayerDestroyedPoint(BG_AV_Nodes node)
     {
         SendYell2ToAll(LANG_BG_AV_GRAVE_TAKEN, LANG_UNIVERSAL, GetSingleCreatureGuid(BG_AV_HERALD, 0), GetNodeName(node), (ownerTeam == ALLIANCE) ? LANG_BG_ALLY : LANG_BG_HORDE);
     }
+
+    // "Towers and Bunkers" / "Alterac Valley Graveyards" for the team that took the point
+    if (IsTower(node))
+    {
+        CompleteQuestForAll((ownerTeam == ALLIANCE) ? BG_AV_QUEST_A_TOWER : BG_AV_QUEST_H_TOWER);
+    }
+    else
+    {
+        CompleteQuestForAll((ownerTeam == ALLIANCE) ? BG_AV_QUEST_A_GRAVEYARD : BG_AV_QUEST_H_GRAVEYARD);
+    }
 }
 
 /**
@@ -663,7 +662,6 @@ void BattleGroundAV::EventPlayerDestroyedPoint(BG_AV_Nodes node)
 void BattleGroundAV::ChangeMineOwner(uint8 mine, BattleGroundAVTeamIndex teamIdx)
 {
     m_Mine_Timer[mine] = BG_AV_MINE_TICK_TIMER;
-    // TODO implement quest 7122
     // mine=0 northmine, mine=1 southmine
     // TODO changing the owner should result in setting respawntime to infinite for current creatures (they should fight the new ones), spawning new mine owners creatures and changing the chest - objects so that the current owning team can use them
     MANGOS_ASSERT(mine == BG_AV_NORTH_MINE || mine == BG_AV_SOUTH_MINE);
@@ -687,6 +685,54 @@ void BattleGroundAV::ChangeMineOwner(uint8 mine, BattleGroundAVTeamIndex teamIdx
         SendYell2ToAll(LANG_BG_AV_MINE_TAKEN , LANG_UNIVERSAL, GetSingleCreatureGuid(BG_AV_HERALD, 0),
             (teamIdx == BG_AV_TEAM_ALLIANCE) ? LANG_BG_ALLY : LANG_BG_HORDE,
             (mine == BG_AV_NORTH_MINE) ? LANG_BG_AV_MINE_NORTH : LANG_BG_AV_MINE_SOUTH);
+
+        // "Capture a Mine"
+        CompleteQuestForAll((teamIdx == BG_AV_TEAM_ALLIANCE) ? BG_AV_QUEST_A_MINE : BG_AV_QUEST_H_MINE);
+    }
+}
+
+/**
+ * @brief Gives every player in the battleground who has the quest (and has
+ * not completed it) the credit for its objectives.
+ *
+ * The Alterac Valley objective quests need one credit marker each, given to
+ * the whole team when a tower, graveyard or mine is taken.
+ *
+ * @param questId The quest.
+ */
+void BattleGroundAV::CompleteQuestForAll(uint32 questId)
+{
+    Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
+    if (!quest)
+    {
+        return;
+    }
+
+    for (BattleGroundPlayerMap::const_iterator itr = m_Players.begin(); itr != m_Players.end(); ++itr)
+    {
+        if (itr->second.OfflineRemoveTime)
+        {
+            continue;
+        }
+
+        Player* plr = sObjectMgr.GetPlayer(itr->first);
+        if (!plr || plr->GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE)
+        {
+            continue;
+        }
+
+        for (int i = 0; i < QUEST_OBJECTIVES_COUNT; ++i)
+        {
+            if (quest->ReqCreatureOrGOId[i] <= 0)
+            {
+                continue;
+            }
+
+            for (uint32 count = 0; count < quest->ReqCreatureOrGOCount[i]; ++count)
+            {
+                plr->KilledMonsterCredit(uint32(quest->ReqCreatureOrGOId[i]));
+            }
+        }
     }
 }
 
@@ -846,7 +892,6 @@ void BattleGroundAV::EventPlayerDefendsPoint(Player* player, BG_AV_Nodes node)
  */
 void BattleGroundAV::EventPlayerAssaultsPoint(Player* player, BG_AV_Nodes node)
 {
-    // TODO implement quest 7101, 7081
     PvpTeamIndex teamIdx  = GetTeamIndexByTeamId(player->GetTeam());
     DEBUG_LOG("BattleGroundAV: player assaults node %i", node);
     if (m_Nodes[node].Owner == BattleGroundAVTeamIndex(teamIdx) || BattleGroundAVTeamIndex(teamIdx) == m_Nodes[node].TotalOwner)
@@ -1171,7 +1216,6 @@ void BattleGroundAV::Reset()
             m_Team_QuestStatus[i][j] = 0;
         }
         m_TeamScores[i]         = BG_AV_SCORE_INITIAL_POINTS;
-        m_IsInformedNearLose[i] = false;
         m_ActiveEvents[BG_AV_NodeEventCaptainDead_A + i] = BG_EVENT_NONE;
     }
 
