@@ -489,7 +489,7 @@ void BattleGroundAB::_NodeOccupied(uint8 node, Team team)
     uint8 capturedNodes = 0;
     for (uint8 i = 0; i < BG_AB_NODES_MAX; ++i)
     {
-        if (m_Nodes[node] == GetTeamIndexByTeamId(team) + BG_AB_NODE_TYPE_OCCUPIED && !m_NodeTimers[i])
+        if (m_Nodes[i] == GetTeamIndexByTeamId(team) + BG_AB_NODE_TYPE_OCCUPIED && !m_NodeTimers[i])
         {
             ++capturedNodes;
         }
@@ -537,6 +537,9 @@ void BattleGroundAB::EventPlayerClickedOnFlag(Player* source, GameObject* target
     {
         return;
     }
+
+    // Quest credit for "The Battle for Arathi Basin!"
+    source->KilledMonsterCredit(BG_AB_NodeCredits[node]);
 
     // Remove auras that interrupt PvP combat
     source->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_ENTER_PVP_COMBAT);
