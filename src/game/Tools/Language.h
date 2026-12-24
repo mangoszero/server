@@ -643,6 +643,10 @@ enum MangosStrings
     LANG_BG_AV_H_NEAR_LOSE                                    = 788,    /* The Horde Team is running out of reinforcements! */
     LANG_BG_AV_H_GENERAL_DEAD                                 = 789,    /* The Frostwolf General is Dead! */
     LANG_BG_AV_A_GENERAL_DEAD                                 = 790,    /* The Stormpike General is Dead! */
+    LANG_BG_AV_H_CAPTAIN_BUFF                                 = 792,    /* Now is the time to attack!  For the Horde! */
+    LANG_BG_AV_A_CAPTAIN_BUFF                                 = 793,    /* Take heart, Alliance!  Throw these villains from Alterac Valley! */
+    LANG_BG_AV_A_GENERAL_BUFF                                 = 794,    /* The Stormpike forces gain the General's Warcry. */
+    LANG_BG_AV_H_GENERAL_BUFF                                 = 795,    /* The Frostwolf forces gain the General's Warcry. */
     LANG_NOT_ENOUGH_GOLD                                      = 801,    /* You do not have enough gold */
     LANG_NOT_FREE_TRADE_SLOTS                                 = 802,    /* You do not have enough free slots */
     LANG_NOT_PARTNER_FREE_TRADE_SLOTS                         = 803,    /* Your partner does not have enough free bag slots */

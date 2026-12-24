@@ -77,7 +77,7 @@
 #define BG_AV_REP_TOWER_HOLIDAY             18
 #define BG_AV_RES_TOWER                     75
 
-#define BG_AV_KILL_GET_COMMANDER            1               // for a safely returned wingcommander TODO implement it
+#define BG_AV_KILL_GET_COMMANDER            1               // for a safely returned wingcommander
 
 // bonushonor at the end
 #define BG_AV_KILL_SURVIVING_TOWER          2
@@ -339,6 +339,79 @@ enum BG_AV_QuestIds
 };
 
 /**
+ * @brief The turn-ins each team counts, through the repeatable quests.
+ *
+ * The scraps count 20 a turn-in; the others count the quests turned in,
+ * the boss quest that takes five items counting five.
+ */
+enum BG_AV_TurnIns
+{
+    BG_AV_TURNIN_SCRAPS             = 0,    ///< Armor scraps: the smith can upgrade the troops at 500, 1000, 1500
+    BG_AV_TURNIN_AIR_SOLDIER        = 1,    ///< Soldier's flesh or medal (Guse, Slidore)
+    BG_AV_TURNIN_AIR_LIEUTENANT     = 2,    ///< Lieutenant's flesh or medal (Jeztor, Vipore)
+    BG_AV_TURNIN_AIR_COMMANDER      = 3,    ///< Commander's flesh or medal (Mulverick, Ichman)
+    BG_AV_TURNIN_WORLD_BOSS         = 4,    ///< Soldier's blood or storm crystals
+    BG_AV_TURNIN_NEAR_MINE          = 5,    ///< Supplies from the mine on the team's side
+    BG_AV_TURNIN_FAR_MINE           = 6,    ///< Supplies from the mine on the enemy's side
+    BG_AV_TURNIN_HIDES              = 7,    ///< Hides of the enemy's mounts
+    BG_AV_TURNIN_TAMED              = 8,    ///< Mounts tamed for the stables
+    BG_AV_MAX_TURNINS               = 9
+};
+
+/**
+ * @brief The side assaults the turn-ins prepare.
+ *
+ * Each Wing Commander's turn-ins either give a beacon, which calls his riders
+ * where it is planted, or, once a game, send the commander himself to strike
+ * the enemy's base. Launching an assault spends the turn-ins that made it
+ * ready; the scripts of the NPCs make it happen.
+ */
+enum BG_AV_Assaults
+{
+    BG_AV_ASSAULT_BEACON_SOLDIER    = 0,    ///< Guse's or Slidore's beacon
+    BG_AV_ASSAULT_BEACON_LIEUTENANT = 1,    ///< Jeztor's or Vipore's beacon
+    BG_AV_ASSAULT_BEACON_COMMANDER  = 2,    ///< Mulverick's or Ichman's beacon
+    BG_AV_ASSAULT_FLEET_SOLDIER     = 3,    ///< Guse or Slidore takes to the air
+    BG_AV_ASSAULT_FLEET_LIEUTENANT  = 4,    ///< Jeztor or Vipore takes to the air
+    BG_AV_ASSAULT_FLEET_COMMANDER   = 5,    ///< Mulverick or Ichman takes to the air
+    BG_AV_ASSAULT_CAVALRY           = 6,    ///< The wolf or ram riders charge
+    BG_AV_ASSAULT_GROUND            = 7,    ///< The reavers or commandos march
+    BG_AV_ASSAULT_WORLD_BOSS        = 8,    ///< Lokholar or Ivus is summoned
+    BG_AV_MAX_ASSAULTS              = 9
+};
+
+#define BG_AV_ASSAULT_COOLDOWN      (30 * MINUTE * IN_MILLISECONDS)
+
+/**
+ * @brief The level of a team's troops. Once the armor scraps are in, a
+ * player of honored standing tells the smith to upgrade them.
+ */
+enum BG_AV_TroopLevels
+{
+    BG_AV_TROOPS_BASIC              = 0,
+    BG_AV_TROOPS_SEASONED           = 1,
+    BG_AV_TROOPS_VETERAN            = 2,
+    BG_AV_TROOPS_CHAMPION           = 3
+};
+
+/**
+ * @brief The periodic buffs of patch 1.11: the Captain's 20% hit points, and
+ * the General's Warcry once the troops are upgraded.
+ */
+enum BG_AV_BuffSpells
+{
+    BG_AV_SPELL_FURY_OF_THE_FROSTWOLF   = 22751,    ///< Captain Galvangar
+    BG_AV_SPELL_STORMPIKES_SALVATION    = 23693,    ///< Captain Balinda Stonehearth
+    BG_AV_SPELL_GENERALS_WARCRY_1       = 28418,    ///< Seasoned troops: 10% damage
+    BG_AV_SPELL_GENERALS_WARCRY_2       = 28419,    ///< Veteran troops: 20% damage
+    BG_AV_SPELL_GENERALS_WARCRY_3       = 28420     ///< Champion troops: 30% damage
+};
+
+/// The Captain and the General cast their buff every 2 to 6 minutes.
+#define BG_AV_BUFF_TIMER_MIN        (2 * MINUTE * IN_MILLISECONDS)
+#define BG_AV_BUFF_TIMER_MAX        (6 * MINUTE * IN_MILLISECONDS)
+
+/**
  * @brief Structure to hold information about a node in the battleground.
  */
 struct BG_AV_NodeInfo
@@ -525,6 +598,97 @@ class BattleGroundAV : public BattleGround
          */
         bool PlayerCanDoMineQuest(int32 GOId, Team team);
 
+        /* Side assaults, for the scripts of the NPCs that run them */
+
+        /**
+         * @brief Gets how far a team has come towards an assault.
+         *
+         * @param team The team.
+         * @param turnIn The turn-in counter.
+         * @return uint32 The turn-ins counted since the last assault it
+         * prepared.
+         */
+        uint32 GetTurnInCount(Team team, BG_AV_TurnIns turnIn) const;
+
+        /**
+         * @brief Gets how many turn-ins make an assault ready.
+         *
+         * @param turnIn The turn-in counter.
+         * @return uint32 The goal, or 0 for the armor scraps, which raise
+         * the troop level instead.
+         */
+        static uint32 GetTurnInGoal(BG_AV_TurnIns turnIn);
+
+        /**
+         * @brief Gets the reputation with the team's faction that a player
+         * needs to order an assault (patch 1.6.0 for the air and cavalry).
+         *
+         * @param assault The assault.
+         * @return ReputationRank The lowest rank that may order it.
+         */
+        static ReputationRank GetAssaultReputation(BG_AV_Assaults assault);
+
+        /**
+         * @brief Checks if a team can launch an assault now: its turn-ins
+         * are done, it is off cooldown and, if once a game, not yet used.
+         *
+         * @param team The team.
+         * @param assault The assault.
+         * @return true If the assault can be launched.
+         */
+        bool IsAssaultReady(Team team, BG_AV_Assaults assault) const;
+
+        /**
+         * @brief Launches an assault: spends the turn-ins that made it
+         * ready, then starts its cooldown or uses it up for the game.
+         *
+         * @param team The team.
+         * @param assault The assault.
+         * @return true If the assault was ready and is now launched.
+         */
+        bool LaunchAssault(Team team, BG_AV_Assaults assault);
+
+        /**
+         * @brief Gets the level of a team's troops.
+         *
+         * @param team The team.
+         * @return BG_AV_TroopLevels The level the troops were upgraded to.
+         */
+        BG_AV_TroopLevels GetTroopLevel(Team team) const;
+
+        /**
+         * @brief Gets how many armor scraps a team needs in all to upgrade
+         * its troops to a level.
+         *
+         * @param level The level.
+         * @return uint32 The armor scraps: 500, 1000 or 1500.
+         */
+        static uint32 GetTroopUpgradeScraps(BG_AV_TroopLevels level);
+
+        /**
+         * @brief Checks if a team has the armor scraps for its next upgrade.
+         *
+         * @param team The team.
+         * @return true If the troops can be upgraded.
+         */
+        bool CanUpgradeTroops(Team team) const;
+
+        /**
+         * @brief Upgrades a team's troops to the next level: the graveyard
+         * defenders and the General's Warcry grow with them.
+         *
+         * @param team The team.
+         * @return true If the troops were upgraded.
+         */
+        bool UpgradeTroops(Team team);
+
+        /**
+         * @brief Rewards a team for bringing a Wing Commander home safely.
+         *
+         * @param team The team the commander belongs to.
+         */
+        void HandleWingCommanderRescued(Team team);
+
         /**
          * @brief Ends the battleground.
          *
@@ -687,8 +851,37 @@ class BattleGroundAV : public BattleGround
          */
         void UpdateNodeWorldState(BG_AV_Nodes node);
 
+        /* Buff handling functions */
+
+        /**
+         * @brief Casts the General's Warcry of the team's troop level on the
+         * team, removing the lower ranks so that they never stack.
+         *
+         * @param team The team.
+         */
+        void CastGeneralsWarcry(Team team);
+
+        /**
+         * @brief Casts the periodic buffs of the Captains and the Generals.
+         *
+         * @param diff The time since the last update, in milliseconds.
+         */
+        void UpdateBuffs(uint32 diff);
+
+        /**
+         * @brief Loads the grids of the two Captains for the rest of the
+         * battle, so that they can yell their buffs (see UpdateBuffs()).
+         */
+        void LoadCaptainGrids();
+
         /* Variables */
-        uint32 m_Team_QuestStatus[PVP_TEAM_COUNT][9];       /**< Quest status for each team. [x][y] x=team y=quest counter. */
+        uint32 m_Team_QuestStatus[PVP_TEAM_COUNT][BG_AV_MAX_TURNINS];   /**< Turn-ins of each team, by BG_AV_TurnIns. */
+
+        uint32 m_AssaultCooldown[PVP_TEAM_COUNT][BG_AV_MAX_ASSAULTS];   /**< Time left before each assault can be launched again. */
+        bool m_AssaultUsed[PVP_TEAM_COUNT][BG_AV_MAX_ASSAULTS];         /**< The once-a-game assaults that were launched. */
+        uint32 m_CaptainBuffTimer[PVP_TEAM_COUNT];                      /**< Time until each Captain's next buff. */
+        uint32 m_GeneralBuffTimer[PVP_TEAM_COUNT];                      /**< Time until each General's next Warcry. */
+        BG_AV_TroopLevels m_TroopLevel[PVP_TEAM_COUNT];                 /**< The level of each team's troops. */
 
         BG_AV_NodeInfo m_Nodes[BG_AV_NODES_MAX]; /**< Information about each node. */
 
