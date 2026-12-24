@@ -42,6 +42,7 @@
  */
 
 #include "Utilities/Errors.h"
+#include "Utilities/Util.h"
 #include "Player.h"
 #include "BattleGround.h"
 #include "BattleGroundAV.h"
@@ -49,6 +50,7 @@
 #include "Creature.h"
 #include "GameObject.h"
 #include "Language.h"
+#include "Map.h"
 #include "ObjectMgr.h"
 #include "WorldPacket.h"
 // TODO REMOVE this when graveyard handling for pvp is updated
@@ -65,6 +67,22 @@ BattleGroundAV::BattleGroundAV()
     m_StartMessageIds[BG_STARTING_EVENT_SECOND] = LANG_BG_AV_START_ONE_MINUTE;
     m_StartMessageIds[BG_STARTING_EVENT_THIRD]  = LANG_BG_AV_START_HALF_MINUTE;
     m_StartMessageIds[BG_STARTING_EVENT_FOURTH] = LANG_BG_AV_HAS_BEGUN;
+
+    for (uint8 i = 0; i < PVP_TEAM_COUNT; ++i)
+    {
+        for (uint8 j = 0; j < BG_AV_MAX_TURNINS; ++j)
+        {
+            m_Team_QuestStatus[i][j] = 0;
+        }
+        for (uint8 j = 0; j < BG_AV_MAX_ASSAULTS; ++j)
+        {
+            m_AssaultCooldown[i][j] = 0;
+            m_AssaultUsed[i][j] = false;
+        }
+        m_CaptainBuffTimer[i] = BG_AV_BUFF_TIMER_MIN;
+        m_GeneralBuffTimer[i] = BG_AV_BUFF_TIMER_MIN;
+        m_TroopLevel[i] = BG_AV_TROOPS_BASIC;
+    }
 }
 
 /**
@@ -162,12 +180,17 @@ void BattleGroundAV::HandleKillUnit(Creature* creature, Player* killer)
 /**
  * @brief Handles quest completion in Alterac Valley.
  *
- * Processes various quest types including:
- * - Scrap collection quests (upgrades units)
- * - Commander quests (unlocks upgrades)
- * - Boss quests (turn-in items)
- * - Mine quests (assault preparation)
- * - Rider quests (cavalry preparation)
+ * Counts the turn-ins of the repeatable quests for the team:
+ * - armor scraps let the smith upgrade the troops at 500, 1000 and 1500;
+ * - soldier's, lieutenant's and commander's flesh or medals prepare the
+ *   Wing Commanders' air assaults;
+ * - soldier's blood or storm crystals prepare the summoning of Lokholar or
+ *   Ivus;
+ * - mine supplies prepare the ground assault;
+ * - hides and tamed mounts prepare the cavalry charge.
+ *
+ * The scripts of the NPCs read the counts through IsAssaultReady() and
+ * launch the assaults through LaunchAssault().
  *
  * @param questid The ID of the completed quest
  * @param player The player who completed the quest
@@ -182,7 +205,6 @@ void BattleGroundAV::HandleQuestComplete(uint32 questid, Player* player)
     MANGOS_ASSERT(teamIdx != BG_AV_TEAM_NEUTRAL);
 
     uint32 reputation = 0;                                  // reputation for the whole team (other reputation must be done in db)
-    // TODO add events (including quest not available anymore, next quest availabe, go/npc de/spawning)
     DEBUG_LOG("BattleGroundAV: Quest %i completed", questid);
     switch (questid)
     {
@@ -190,120 +212,447 @@ void BattleGroundAV::HandleQuestComplete(uint32 questid, Player* player)
         case BG_AV_QUEST_A_SCRAPS2:
         case BG_AV_QUEST_H_SCRAPS1:
         case BG_AV_QUEST_H_SCRAPS2:
-            m_Team_QuestStatus[teamIdx][0] += 20;
+            // The smith upgrades the troops, see UpgradeTroops().
+            m_Team_QuestStatus[teamIdx][BG_AV_TURNIN_SCRAPS] += 20;
             reputation = 1;
-            if (m_Team_QuestStatus[teamIdx][0] == 500 || m_Team_QuestStatus[teamIdx][0] == 1000 || m_Team_QuestStatus[teamIdx][0] == 1500)  // 25,50,75 turn ins
-            {
-                DEBUG_LOG("BattleGroundAV: Quest %i completed starting with unit upgrading..", questid);
-                for (BG_AV_Nodes i = BG_AV_NODES_FIRSTAID_STATION; i <= BG_AV_NODES_FROSTWOLF_HUT; ++i)
-                {
-                    if (m_Nodes[i].Owner == teamIdx && m_Nodes[i].State == POINT_CONTROLLED)
-                    {
-                        PopulateNode(i);
-                    }
-                }
-            }
             break;
         case BG_AV_QUEST_A_COMMANDER1:
         case BG_AV_QUEST_H_COMMANDER1:
-            m_Team_QuestStatus[teamIdx][1]++;
+            ++m_Team_QuestStatus[teamIdx][BG_AV_TURNIN_AIR_SOLDIER];
             reputation = 1;
-            if (m_Team_QuestStatus[teamIdx][1] == 120)
-            {
-                DEBUG_LOG("BattleGroundAV: Quest %i completed (need to implement some events here", questid);
-            }
             break;
         case BG_AV_QUEST_A_COMMANDER2:
         case BG_AV_QUEST_H_COMMANDER2:
-            m_Team_QuestStatus[teamIdx][2]++;
+            ++m_Team_QuestStatus[teamIdx][BG_AV_TURNIN_AIR_LIEUTENANT];
             reputation = 2;
-            if (m_Team_QuestStatus[teamIdx][2] == 60)
-            {
-                DEBUG_LOG("BattleGroundAV: Quest %i completed (need to implement some events here", questid);
-            }
             break;
         case BG_AV_QUEST_A_COMMANDER3:
         case BG_AV_QUEST_H_COMMANDER3:
-            m_Team_QuestStatus[teamIdx][3]++;
+            ++m_Team_QuestStatus[teamIdx][BG_AV_TURNIN_AIR_COMMANDER];
             reputation = 5;
-            if (m_Team_QuestStatus[teamIdx][3] == 30)
-            {
-                DEBUG_LOG("BattleGroundAV: Quest %i completed (need to implement some events here", questid);
-            }
             break;
         case BG_AV_QUEST_A_BOSS1:
         case BG_AV_QUEST_H_BOSS1:
-            m_Team_QuestStatus[teamIdx][4] += 4;            // there are 2 quests where you can turn in 5 or 1 item.. ( + 4 cause +1 will be done some lines below)
-            reputation = 4;
+            m_Team_QuestStatus[teamIdx][BG_AV_TURNIN_WORLD_BOSS] += 5;  // this quest takes five items
+            reputation = 5;
+            break;
         case BG_AV_QUEST_A_BOSS2:
         case BG_AV_QUEST_H_BOSS2:
-            m_Team_QuestStatus[teamIdx][4]++;
-            reputation += 1;
-            if (m_Team_QuestStatus[teamIdx][4] >= 200)
-            {
-                DEBUG_LOG("BattleGroundAV: Quest %i completed (need to implement some events here", questid);
-            }
+            ++m_Team_QuestStatus[teamIdx][BG_AV_TURNIN_WORLD_BOSS];
+            reputation = 1;
             break;
         case BG_AV_QUEST_A_NEAR_MINE:
         case BG_AV_QUEST_H_NEAR_MINE:
-            m_Team_QuestStatus[teamIdx][5]++;
+            ++m_Team_QuestStatus[teamIdx][BG_AV_TURNIN_NEAR_MINE];
             reputation = 2;
-            if (m_Team_QuestStatus[teamIdx][5] == 28)
-            {
-                DEBUG_LOG("BattleGroundAV: Quest %i completed (need to implement some events here", questid);
-                if (m_Team_QuestStatus[teamIdx][6] == 7)
-                {
-                    DEBUG_LOG("BattleGroundAV: Quest %i completed (need to implement some events here - ground assault ready", questid);
-                }
-            }
             break;
         case BG_AV_QUEST_A_OTHER_MINE:
         case BG_AV_QUEST_H_OTHER_MINE:
-            m_Team_QuestStatus[teamIdx][6]++;
+            ++m_Team_QuestStatus[teamIdx][BG_AV_TURNIN_FAR_MINE];
             reputation = 3;
-            if (m_Team_QuestStatus[teamIdx][6] == 7)
-            {
-                DEBUG_LOG("BattleGroundAV: Quest %i completed (need to implement some events here", questid);
-                if (m_Team_QuestStatus[teamIdx][5] == 20)
-                {
-                    DEBUG_LOG("BattleGroundAV: Quest %i completed (need to implement some events here - ground assault ready", questid);
-                }
-            }
             break;
         case BG_AV_QUEST_A_RIDER_HIDE:
         case BG_AV_QUEST_H_RIDER_HIDE:
-            m_Team_QuestStatus[teamIdx][7]++;
+            ++m_Team_QuestStatus[teamIdx][BG_AV_TURNIN_HIDES];
             reputation = 1;
-            if (m_Team_QuestStatus[teamIdx][7] == 25)
-            {
-                DEBUG_LOG("BattleGroundAV: Quest %i completed (need to implement some events here", questid);
-                if (m_Team_QuestStatus[teamIdx][8] == 25)
-                {
-                    DEBUG_LOG("BattleGroundAV: Quest %i completed (need to implement some events here - rider assault ready", questid);
-                }
-            }
             break;
         case BG_AV_QUEST_A_RIDER_TAME:
         case BG_AV_QUEST_H_RIDER_TAME:
-            m_Team_QuestStatus[teamIdx][8]++;
+            ++m_Team_QuestStatus[teamIdx][BG_AV_TURNIN_TAMED];
             reputation = 1;
-            if (m_Team_QuestStatus[teamIdx][8] == 25)
-            {
-                DEBUG_LOG("BattleGroundAV: Quest %i completed (need to implement some events here", questid);
-                if (m_Team_QuestStatus[teamIdx][7] == 25)
-                {
-                    DEBUG_LOG("BattleGroundAV: Quest %i completed (need to implement some events here - rider assault ready", questid);
-                }
-            }
             break;
         default:
             DEBUG_LOG("BattleGroundAV: Quest %i completed but is not interesting for us", questid);
-            return;  // TODO: Don't think this is needed as well as break; below
-            break;
+            return;
     }
     if (reputation)
     {
         RewardReputationToTeam((player->GetTeam() == ALLIANCE) ? BG_AV_FACTION_A : BG_AV_FACTION_H, reputation, player->GetTeam());
+    }
+}
+
+/**
+ * @brief Gets how far a team has come towards an assault.
+ *
+ * @param team The team.
+ * @param turnIn The turn-in counter.
+ * @return uint32 The turn-ins counted since the last assault it prepared.
+ */
+uint32 BattleGroundAV::GetTurnInCount(Team team, BG_AV_TurnIns turnIn) const
+{
+    if (turnIn >= BG_AV_MAX_TURNINS)
+    {
+        return 0;
+    }
+    return m_Team_QuestStatus[GetTeamIndexByTeamId(team)][turnIn];
+}
+
+/**
+ * @brief Gets how many turn-ins make an assault ready.
+ *
+ * The goals of the 1.12 quest texts: 90, 60 and 30 for the Wing Commanders,
+ * 200 for the summoning, 25 hides and 25 tamed mounts for the cavalry, and
+ * 280 supplies (28 turn-ins) from the team's own mine or 70 (7 turn-ins)
+ * from the enemy's for the ground assault.
+ *
+ * @param turnIn The turn-in counter.
+ * @return uint32 The goal, or 0 for the armor scraps.
+ */
+uint32 BattleGroundAV::GetTurnInGoal(BG_AV_TurnIns turnIn)
+{
+    switch (turnIn)
+    {
+        case BG_AV_TURNIN_AIR_SOLDIER:
+            return 90;
+        case BG_AV_TURNIN_AIR_LIEUTENANT:
+            return 60;
+        case BG_AV_TURNIN_AIR_COMMANDER:
+            return 30;
+        case BG_AV_TURNIN_WORLD_BOSS:
+            return 200;
+        case BG_AV_TURNIN_NEAR_MINE:
+            return 28;
+        case BG_AV_TURNIN_FAR_MINE:
+            return 7;
+        case BG_AV_TURNIN_HIDES:
+        case BG_AV_TURNIN_TAMED:
+            return 25;
+        default:
+            return 0;
+    }
+}
+
+/**
+ * @brief Gets the reputation a player needs to order an assault.
+ *
+ * Patch 1.6.0: an air assault needs Revered, a cavalry charge Honored. The
+ * ground assault needs Honored and the summoning none (VMaNGOS).
+ *
+ * @param assault The assault.
+ * @return ReputationRank The lowest rank that may order it.
+ */
+ReputationRank BattleGroundAV::GetAssaultReputation(BG_AV_Assaults assault)
+{
+    switch (assault)
+    {
+        case BG_AV_ASSAULT_CAVALRY:
+        case BG_AV_ASSAULT_GROUND:
+            return REP_HONORED;
+        case BG_AV_ASSAULT_WORLD_BOSS:
+            return REP_NEUTRAL;
+        default:
+            return REP_REVERED;
+    }
+}
+
+/**
+ * @brief Checks if a team can launch an assault now.
+ *
+ * The beacon and the fleet of a Wing Commander share his turn-ins. The
+ * ground assault needs the supplies of either mine.
+ *
+ * @param team The team.
+ * @param assault The assault.
+ * @return true If the turn-ins are done, the assault is off cooldown and,
+ * if it happens once a game, not yet used.
+ */
+bool BattleGroundAV::IsAssaultReady(Team team, BG_AV_Assaults assault) const
+{
+    if (assault >= BG_AV_MAX_ASSAULTS)
+    {
+        return false;
+    }
+    PvpTeamIndex teamIdx = GetTeamIndexByTeamId(team);
+    if (m_AssaultCooldown[teamIdx][assault] || m_AssaultUsed[teamIdx][assault])
+    {
+        return false;
+    }
+
+    uint32 const* turnIns = m_Team_QuestStatus[teamIdx];
+    switch (assault)
+    {
+        case BG_AV_ASSAULT_BEACON_SOLDIER:
+        case BG_AV_ASSAULT_FLEET_SOLDIER:
+            return turnIns[BG_AV_TURNIN_AIR_SOLDIER] >= GetTurnInGoal(BG_AV_TURNIN_AIR_SOLDIER);
+        case BG_AV_ASSAULT_BEACON_LIEUTENANT:
+        case BG_AV_ASSAULT_FLEET_LIEUTENANT:
+            return turnIns[BG_AV_TURNIN_AIR_LIEUTENANT] >= GetTurnInGoal(BG_AV_TURNIN_AIR_LIEUTENANT);
+        case BG_AV_ASSAULT_BEACON_COMMANDER:
+        case BG_AV_ASSAULT_FLEET_COMMANDER:
+            return turnIns[BG_AV_TURNIN_AIR_COMMANDER] >= GetTurnInGoal(BG_AV_TURNIN_AIR_COMMANDER);
+        case BG_AV_ASSAULT_CAVALRY:
+            return turnIns[BG_AV_TURNIN_HIDES] >= GetTurnInGoal(BG_AV_TURNIN_HIDES) &&
+                   turnIns[BG_AV_TURNIN_TAMED] >= GetTurnInGoal(BG_AV_TURNIN_TAMED);
+        case BG_AV_ASSAULT_GROUND:
+            return turnIns[BG_AV_TURNIN_NEAR_MINE] >= GetTurnInGoal(BG_AV_TURNIN_NEAR_MINE) ||
+                   turnIns[BG_AV_TURNIN_FAR_MINE] >= GetTurnInGoal(BG_AV_TURNIN_FAR_MINE);
+        case BG_AV_ASSAULT_WORLD_BOSS:
+            return turnIns[BG_AV_TURNIN_WORLD_BOSS] >= GetTurnInGoal(BG_AV_TURNIN_WORLD_BOSS);
+        default:
+            return false;
+    }
+}
+
+/**
+ * @brief Launches an assault.
+ *
+ * Spends the turn-ins that made it ready. A beacon, the ground assault and
+ * the cavalry can be launched again after half an hour; a Wing Commander's
+ * fleet and the summoning only once a game.
+ *
+ * @param team The team.
+ * @param assault The assault.
+ * @return true If the assault was ready and is now launched.
+ */
+bool BattleGroundAV::LaunchAssault(Team team, BG_AV_Assaults assault)
+{
+    if (GetStatus() != STATUS_IN_PROGRESS || !IsAssaultReady(team, assault))
+    {
+        return false;
+    }
+
+    PvpTeamIndex teamIdx = GetTeamIndexByTeamId(team);
+    uint32* turnIns = m_Team_QuestStatus[teamIdx];
+    switch (assault)
+    {
+        case BG_AV_ASSAULT_BEACON_SOLDIER:
+        case BG_AV_ASSAULT_FLEET_SOLDIER:
+            turnIns[BG_AV_TURNIN_AIR_SOLDIER] = 0;
+            break;
+        case BG_AV_ASSAULT_BEACON_LIEUTENANT:
+        case BG_AV_ASSAULT_FLEET_LIEUTENANT:
+            turnIns[BG_AV_TURNIN_AIR_LIEUTENANT] = 0;
+            break;
+        case BG_AV_ASSAULT_BEACON_COMMANDER:
+        case BG_AV_ASSAULT_FLEET_COMMANDER:
+            turnIns[BG_AV_TURNIN_AIR_COMMANDER] = 0;
+            break;
+        case BG_AV_ASSAULT_CAVALRY:
+            turnIns[BG_AV_TURNIN_HIDES] = 0;
+            turnIns[BG_AV_TURNIN_TAMED] = 0;
+            break;
+        case BG_AV_ASSAULT_GROUND:
+            turnIns[BG_AV_TURNIN_NEAR_MINE] = 0;
+            turnIns[BG_AV_TURNIN_FAR_MINE] = 0;
+            break;
+        case BG_AV_ASSAULT_WORLD_BOSS:
+            turnIns[BG_AV_TURNIN_WORLD_BOSS] = 0;
+            break;
+        default:
+            return false;
+    }
+
+    switch (assault)
+    {
+        case BG_AV_ASSAULT_FLEET_SOLDIER:
+        case BG_AV_ASSAULT_FLEET_LIEUTENANT:
+        case BG_AV_ASSAULT_FLEET_COMMANDER:
+        case BG_AV_ASSAULT_WORLD_BOSS:
+            m_AssaultUsed[teamIdx][assault] = true;
+            break;
+        default:
+            m_AssaultCooldown[teamIdx][assault] = BG_AV_ASSAULT_COOLDOWN;
+            break;
+    }
+    DEBUG_LOG("BattleGroundAV: team %u launched assault %u", uint32(team), uint32(assault));
+    return true;
+}
+
+/**
+ * @brief Gets the level of a team's troops.
+ *
+ * @param team The team.
+ * @return BG_AV_TroopLevels The level the troops were upgraded to.
+ */
+BG_AV_TroopLevels BattleGroundAV::GetTroopLevel(Team team) const
+{
+    return m_TroopLevel[GetTeamIndexByTeamId(team)];
+}
+
+/**
+ * @brief Gets how many armor scraps a team needs in all to upgrade its
+ * troops to a level.
+ *
+ * @param level The level.
+ * @return uint32 500 for seasoned, 1000 for veteran and 1500 for champion
+ * troops (25, 50 and 75 turn-ins).
+ */
+uint32 BattleGroundAV::GetTroopUpgradeScraps(BG_AV_TroopLevels level)
+{
+    return uint32(level) * 500;
+}
+
+/**
+ * @brief Checks if a team has the armor scraps for its next upgrade.
+ *
+ * @param team The team.
+ * @return true If the troops are not champions yet and the scraps are in.
+ */
+bool BattleGroundAV::CanUpgradeTroops(Team team) const
+{
+    PvpTeamIndex teamIdx = GetTeamIndexByTeamId(team);
+    if (m_TroopLevel[teamIdx] >= BG_AV_TROOPS_CHAMPION)
+    {
+        return false;
+    }
+    BG_AV_TroopLevels next = BG_AV_TroopLevels(m_TroopLevel[teamIdx] + 1);
+    return m_Team_QuestStatus[teamIdx][BG_AV_TURNIN_SCRAPS] >= GetTroopUpgradeScraps(next);
+}
+
+/**
+ * @brief Upgrades a team's troops to the next level.
+ *
+ * The smith does it when a player of honored standing asks. The defenders
+ * of the team's graveyards are replaced by the upgraded ones and, since
+ * patch 1.11, the General's Warcry grows with them.
+ *
+ * @param team The team.
+ * @return true If the troops were upgraded.
+ */
+bool BattleGroundAV::UpgradeTroops(Team team)
+{
+    if (GetStatus() != STATUS_IN_PROGRESS || !CanUpgradeTroops(team))
+    {
+        return false;
+    }
+
+    BattleGroundAVTeamIndex teamIdx = GetAVTeamIndexByTeamId(team);
+    m_TroopLevel[teamIdx] = BG_AV_TroopLevels(m_TroopLevel[teamIdx] + 1);
+    DEBUG_LOG("BattleGroundAV: team %u upgraded its troops to level %u", uint32(team), uint32(m_TroopLevel[teamIdx]));
+
+    for (BG_AV_Nodes i = BG_AV_NODES_FIRSTAID_STATION; i <= BG_AV_NODES_FROSTWOLF_HUT; ++i)
+    {
+        if (m_Nodes[i].Owner == teamIdx && m_Nodes[i].State == POINT_CONTROLLED)
+        {
+            PopulateNode(i);
+        }
+    }
+
+    CastGeneralsWarcry(team);
+    m_GeneralBuffTimer[teamIdx] = urand(BG_AV_BUFF_TIMER_MIN, BG_AV_BUFF_TIMER_MAX);
+    return true;
+}
+
+/**
+ * @brief Rewards a team for bringing a Wing Commander home safely.
+ *
+ * @param team The team the commander belongs to.
+ */
+void BattleGroundAV::HandleWingCommanderRescued(Team team)
+{
+    if (GetStatus() != STATUS_IN_PROGRESS)
+    {
+        return;
+    }
+    RewardHonorToTeam(GetBonusHonorFromKill(BG_AV_KILL_GET_COMMANDER), team);
+}
+
+/**
+ * @brief Casts the General's Warcry of the team's troop level on the team.
+ *
+ * Patch 1.11: once the troops are upgraded, the General periodically raises
+ * the damage of his team by 10, 20 or 30 percent. A higher rank replaces
+ * the lower ones, so that they never stack.
+ *
+ * @param team The team.
+ */
+void BattleGroundAV::CastGeneralsWarcry(Team team)
+{
+    static uint32 const warcry[] =
+    {
+        0,
+        BG_AV_SPELL_GENERALS_WARCRY_1,
+        BG_AV_SPELL_GENERALS_WARCRY_2,
+        BG_AV_SPELL_GENERALS_WARCRY_3
+    };
+
+    uint32 spellId = warcry[GetTroopLevel(team)];
+    if (!spellId)
+    {
+        return;
+    }
+
+    for (BattleGroundPlayerMap::const_iterator itr = m_Players.begin(); itr != m_Players.end(); ++itr)
+    {
+        if (itr->second.OfflineRemoveTime)
+        {
+            continue;
+        }
+        Player* plr = sObjectMgr.GetPlayer(itr->first);
+        if (!plr)
+        {
+            continue;
+        }
+        Team plrTeam = itr->second.PlayerTeam ? itr->second.PlayerTeam : plr->GetTeam();
+        if (plrTeam != team)
+        {
+            continue;
+        }
+        for (uint8 rank = BG_AV_TROOPS_SEASONED; rank <= BG_AV_TROOPS_CHAMPION; ++rank)
+        {
+            if (warcry[rank] != spellId)
+            {
+                plr->RemoveAurasDueToSpell(warcry[rank]);
+            }
+        }
+        plr->CastSpell(plr, spellId, true);
+    }
+    SendMessageToAll(team == ALLIANCE ? LANG_BG_AV_A_GENERAL_BUFF : LANG_BG_AV_H_GENERAL_BUFF,
+                     team == ALLIANCE ? CHAT_MSG_BG_SYSTEM_ALLIANCE : CHAT_MSG_BG_SYSTEM_HORDE);
+}
+
+/**
+ * @brief Casts the periodic buffs of the Captains and the Generals.
+ *
+ * Patch 1.11: every few minutes, each Captain still alive gives her or his
+ * team 20% more hit points, and each General his Warcry once the troops are
+ * upgraded. The General lives as long as the battle goes on.
+ *
+ * @param diff The time since the last update, in milliseconds.
+ */
+void BattleGroundAV::UpdateBuffs(uint32 diff)
+{
+    for (uint8 i = 0; i < PVP_TEAM_COUNT; ++i)
+    {
+        Team team = (i == TEAM_INDEX_ALLIANCE) ? ALLIANCE : HORDE;
+
+        if (m_CaptainBuffTimer[i] > diff)
+        {
+            m_CaptainBuffTimer[i] -= diff;
+        }
+        else
+        {
+            m_CaptainBuffTimer[i] = urand(BG_AV_BUFF_TIMER_MIN, BG_AV_BUFF_TIMER_MAX);
+            if (!IsActiveEvent(BG_AV_NodeEventCaptainDead_A + i, 0))
+            {
+                bool alliance = (team == ALLIANCE);
+                CastSpellOnTeam(alliance ? BG_AV_SPELL_STORMPIKES_SALVATION : BG_AV_SPELL_FURY_OF_THE_FROSTWOLF, team);
+                SendYellToAll(alliance ? LANG_BG_AV_A_CAPTAIN_BUFF : LANG_BG_AV_H_CAPTAIN_BUFF, LANG_UNIVERSAL,
+                              GetSingleCreatureGuid(alliance ? BG_AV_CAPTAIN_A : BG_AV_CAPTAIN_H, 0));
+            }
+        }
+
+        if (m_GeneralBuffTimer[i] > diff)
+        {
+            m_GeneralBuffTimer[i] -= diff;
+        }
+        else
+        {
+            m_GeneralBuffTimer[i] = urand(BG_AV_BUFF_TIMER_MIN, BG_AV_BUFF_TIMER_MAX);
+            CastGeneralsWarcry(team);
+        }
+
+        for (uint8 assault = 0; assault < BG_AV_MAX_ASSAULTS; ++assault)
+        {
+            if (m_AssaultCooldown[i][assault] > diff)
+            {
+                m_AssaultCooldown[i][assault] -= diff;
+            }
+            else
+            {
+                m_AssaultCooldown[i][assault] = 0;
+            }
+        }
     }
 }
 
@@ -338,6 +687,7 @@ void BattleGroundAV::UpdateScore(PvpTeamIndex teamIdx, int32 points)
  * Processes timed events:
  * - Mine resource generation and reclamation
  * - Node capture timers and destruction
+ * - The Captains' and Generals' buffs, and the assault cooldowns
  * - Base class update for core functionality
  *
  * @param diff Time difference since last update in milliseconds
@@ -389,6 +739,8 @@ void BattleGroundAV::Update(uint32 diff)
             }
         }
     }
+
+    UpdateBuffs(diff);
 }
 
 /**
@@ -403,6 +755,32 @@ void BattleGroundAV::StartingEventOpenDoors()
     UpdateWorldState(BG_AV_SHOW_A_SCORE, WORLD_STATE_ADD);
 
     OpenDoorEvent(BG_EVENT_DOOR);
+    LoadCaptainGrids();
+}
+
+/**
+ * @brief Loads the grids of the two Captains for the rest of the battle.
+ *
+ * A Captain yells her or his buff to the whole battleground, which needs the
+ * Captain on the map even when no player has come near the bunker yet.
+ * Battleground maps never unload a grid.
+ */
+void BattleGroundAV::LoadCaptainGrids()
+{
+    CreatureDataMap const* creatures = sObjectMgr.GetCreatureDataMap();
+    for (CreatureDataMap::const_iterator itr = creatures->begin(); itr != creatures->end(); ++itr)
+    {
+        if (itr->second.mapid != GetMapId())
+        {
+            continue;
+        }
+
+        uint8 event1 = sBattleGroundMgr.GetCreatureEventIndex(itr->first).event1;
+        if (event1 == BG_AV_CAPTAIN_A || event1 == BG_AV_CAPTAIN_H)
+        {
+            GetBgMap()->ForceLoadGrid(itr->second.posX, itr->second.posY);
+        }
+    }
 }
 
 /**
@@ -766,23 +1144,7 @@ void BattleGroundAV::PopulateNode(BG_AV_Nodes node)
     BattleGroundAVTeamIndex teamIdx = m_Nodes[node].Owner;
     if (IsGrave(node) && teamIdx != BG_AV_TEAM_NEUTRAL)
     {
-        uint32 graveDefenderType;
-        if (m_Team_QuestStatus[teamIdx][0] < 500)
-        {
-            graveDefenderType = 0;
-        }
-        else if (m_Team_QuestStatus[teamIdx][0] < 1000)
-        {
-            graveDefenderType = 1;
-        }
-        else if (m_Team_QuestStatus[teamIdx][0] < 1500)
-        {
-            graveDefenderType = 2;
-        }
-        else
-        {
-            graveDefenderType = 3;
-        }
+        uint32 graveDefenderType = m_TroopLevel[teamIdx];
 
         if (m_Nodes[node].State == POINT_CONTROLLED) // we can spawn the current owner event
         {
@@ -1211,10 +1573,18 @@ void BattleGroundAV::Reset()
 
     for (uint8 i = 0; i < PVP_TEAM_COUNT; ++i)
     {
-        for (uint8 j = 0; j < 9; ++j)                       // 9 quests getting tracked
+        for (uint8 j = 0; j < BG_AV_MAX_TURNINS; ++j)
         {
             m_Team_QuestStatus[i][j] = 0;
         }
+        for (uint8 j = 0; j < BG_AV_MAX_ASSAULTS; ++j)
+        {
+            m_AssaultCooldown[i][j] = 0;
+            m_AssaultUsed[i][j] = false;
+        }
+        m_CaptainBuffTimer[i]   = urand(BG_AV_BUFF_TIMER_MIN, BG_AV_BUFF_TIMER_MAX);
+        m_GeneralBuffTimer[i]   = urand(BG_AV_BUFF_TIMER_MIN, BG_AV_BUFF_TIMER_MAX);
+        m_TroopLevel[i]         = BG_AV_TROOPS_BASIC;
         m_TeamScores[i]         = BG_AV_SCORE_INITIAL_POINTS;
         m_ActiveEvents[BG_AV_NodeEventCaptainDead_A + i] = BG_EVENT_NONE;
     }
