@@ -33,6 +33,7 @@
  * - Misc administrative operations
  */
 
+#include <cstring>
 #include <string>
 #include "Chat.h"
 #include "ObjectMgr.h"
@@ -54,6 +55,12 @@ bool ChatHandler::HandleHelpCommand(char* args)
     }
     else
     {
+        // no command starts with "search", so the word is free
+        if (strncmp(args, "search", 6) == 0 && (!args[6] || args[6] == ' '))
+        {
+            return ShowHelpForSearch(args + 6);
+        }
+
         if (!ShowHelpForCommand(getCommandTable(), args))
         {
             SendSysMessage(LANG_NO_CMD);

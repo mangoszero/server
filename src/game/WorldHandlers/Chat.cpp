@@ -1363,16 +1363,7 @@ void ChatHandler::ExecuteCommand(const char* text)
             {
                 if (!command->Help.empty())
                 {
-                    std::string helpText = command->Help;
-
-                    // Attemp to localize help text if not in CLI mode
-                    if (m_session)
-                    {
-                        int loc_idx = m_session->GetSessionDbLocaleIndex();
-                        sCommandMgr.GetCommandHelpLocaleString(command->Id, loc_idx, &helpText);
-                    }
-
-                    SendSysMessage(helpText.c_str());
+                    SendSysMessage(GetCommandHelp(*command).c_str());
                 }
                 else
                 {
@@ -1403,7 +1394,7 @@ void ChatHandler::ExecuteCommand(const char* text)
             }
 #endif /* ENABLE_ELUNA */
             SendSysMessage(LANG_NO_SUBCMD);
-            ShowHelpForCommand(command->ChildCommands, text);
+            ShowHelpForCommand(command->ChildCommands, text, command->Name);
             SetSentErrorMessage(true);
             break;
         }
