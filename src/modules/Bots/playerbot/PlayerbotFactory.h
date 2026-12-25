@@ -169,6 +169,11 @@ class PlayerbotFactory : public InventoryAction
         void InitMounts();
 
         /**
+         * @brief Sets the riding skill for the bot's level.
+         */
+        void InitRiding();
+
+        /**
          * @brief Initializes the potions for the player bot.
          */
         void InitPotions();
