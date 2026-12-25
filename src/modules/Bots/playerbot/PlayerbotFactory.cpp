@@ -1522,26 +1522,7 @@ void PlayerbotFactory::InitSkills()
     SetRandomSkill(SKILL_POLEARMS);
     SetRandomSkill(SKILL_FIST_WEAPONS);
 
-    if (bot->getLevel() >= 70)
-    {
-        bot->SetSkill(SKILL_RIDING, 300, 300);
-    }
-    else if (bot->getLevel() >= 60)
-    {
-        bot->SetSkill(SKILL_RIDING, 225, 225);
-    }
-    else if (bot->getLevel() >= 40)
-    {
-        bot->SetSkill(SKILL_RIDING, 150, 150);
-    }
-    else if (bot->getLevel() >= 20)
-    {
-        bot->SetSkill(SKILL_RIDING, 75, 75);
-    }
-    else
-    {
-        bot->SetSkill(SKILL_RIDING, 0, 0);
-    }
+    InitRiding();
 
     uint32 skillLevel = bot->getLevel() < 40 ? 0 : 1;
     switch (bot->getClass())
@@ -2105,6 +2086,27 @@ void PlayerbotFactory::InitAmmo()
     }
 
     delete results;
+}
+
+/**
+ * Sets the bot's riding skill for its level, as in 1.12: a mount from level
+ * 40 and an epic one from 60. InitMounts teaches a 60% mount from 75 and a
+ * 100% one from 150.
+ */
+void PlayerbotFactory::InitRiding()
+{
+    if (bot->getLevel() >= 60)
+    {
+        bot->SetSkill(SKILL_RIDING, 150, 150);
+    }
+    else if (bot->getLevel() >= 40)
+    {
+        bot->SetSkill(SKILL_RIDING, 75, 75);
+    }
+    else
+    {
+        bot->SetSkill(SKILL_RIDING, 0, 0);
+    }
 }
 
 /**
