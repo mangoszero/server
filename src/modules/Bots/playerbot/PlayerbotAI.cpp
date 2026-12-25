@@ -1684,8 +1684,10 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, bool checkHasSpell)
     Spell *spell = new Spell(bot, spellInfo, false);
 
     spell->m_targets.setUnitTarget(target);
-    spell->m_CastItem = aiObjectContext->GetValue<Item*>("item for spell", spellid)->Get();
-    spell->m_targets.setItemTarget(spell->m_CastItem);
+    // An item the spell is cast on is its target, not its cast item: see
+    // CastSpell.
+    spell->m_targets.setItemTarget(
+        aiObjectContext->GetValue<Item*>("item for spell", spellid)->Get());
     SpellCastResult result = spell->CheckCast(false);
     delete spell;
     bot->SetSelectionGuid(oldSel);
@@ -1781,8 +1783,16 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target)
 
     if (pSpellInfo->Targets & TARGET_FLAG_ITEM)
     {
-        spell->m_CastItem = aiObjectContext->GetValue<Item*>("item for spell", spellId)->Get();
-        targets.setItemTarget(spell->m_CastItem);
+        // The item is the spell's target, as when a player casts the spell
+        // on it, and not its cast item, which Spell::TakeCastItem uses up
+        // after the effects. With the food as both, Feed Pet destroyed the
+        // last piece of a stack and TakeCastItem then marked the destroyed
+        // item changed, which aborted every later inventory save of the bot;
+        // food not saved yet, which the destroy deletes at once, was even
+        // written to after it was freed and put back in the save queue, and
+        // the next save read freed memory.
+        targets.setItemTarget(
+            aiObjectContext->GetValue<Item*>("item for spell", spellId)->Get());
     }
 
     if (pSpellInfo->Effect[0] == SPELL_EFFECT_OPEN_LOCK ||
