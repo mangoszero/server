@@ -154,9 +154,34 @@ namespace
         return text;
     }
 
+    /// Help texts use "|" for "or", but in the chat window it starts a colour or link code and has to be doubled
+    std::string EscapeForChat(std::string text)
+    {
+        for (std::string::size_type pos = text.find('|'); pos != std::string::npos; pos = text.find('|', pos + 2))
+        {
+            text.insert(pos, 1, '|');
+        }
+
+        return text;
+    }
+
     bool CompareCommandNames(ChatCommand const* a, ChatCommand const* b)
     {
         return strcmp(a->Name, b->Name) < 0;
+    }
+
+    /// The command search stops at the first command group with a matching name, so a later entry with the same name can not be used
+    bool IsHiddenByGroup(ChatCommand const* table, uint32 index)
+    {
+        for (uint32 i = 0; i < index; ++i)
+        {
+            if (table[i].ChildCommands && strcmp(table[i].Name, table[index].Name) == 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
 
@@ -187,7 +212,7 @@ std::vector<ChatCommand*> ChatHandler::GetSortedCommands(ChatCommand* table)
     for (uint32 i = 0; table[i].Name != NULL; ++i)
     {
         // a sub-command without a name is the parent command itself
-        if (table[i].Name[0] && isAvailable(table[i]))
+        if (table[i].Name[0] && isAvailable(table[i]) && !IsHiddenByGroup(table, i))
         {
             commands.push_back(&table[i]);
         }
@@ -243,7 +268,7 @@ void ChatHandler::ShowCommandLine(std::string const& path, ChatCommand& command)
     std::string line = m_session ? "    |cffffd100" + path + "|r" : "    " + path;
     if (!info.empty())
     {
-        line += " - " + info;
+        line += " - " + (m_session ? EscapeForChat(info) : info);
     }
 
     SendSysMessage(line.c_str());
@@ -419,7 +444,8 @@ bool ChatHandler::ShowHelpForCommand(ChatCommand* table, const char* cmd, char c
 
     if (command && !command->Help.empty())
     {
-        SendSysMessage(GetCommandHelp(*command).c_str());
+        std::string const helpText = GetCommandHelp(*command);
+        SendSysMessage((m_session ? EscapeForChat(helpText) : helpText).c_str());
     }
 
     if (childCommands)

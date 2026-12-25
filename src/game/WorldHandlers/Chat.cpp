@@ -871,8 +871,8 @@ ChatCommand* ChatHandler::getCommandTable()
         { "mmap",           SEC_GAMEMASTER,     false, NULL,                                           "", mmapCommandTable },
         { "spell_linked",   SEC_ADMINISTRATOR,  true,  &ChatHandler::HandleReloadSpellLinkedCommand,   "", NULL },
 #ifdef ENABLE_PLAYERBOTS
-        { "bot",            SEC_PLAYER,         false, &ChatHandler::HandlePlayerbotCommand,           "", NULL },
-        { "rndbot",         SEC_CONSOLE,        true,  &ChatHandler::HandlePlayerbotConsoleCommand,    "", NULL },
+        { "bot",            SEC_PLAYER,         false, &ChatHandler::HandlePlayerbotCommand,           "Syntax: .bot add/remove $name\nLog playerbots in or out. $name is a character of your account or a random bot of your guild, a comma separated list, or * for all members of your group.", NULL },
+        { "rndbot",         SEC_CONSOLE,        true,  &ChatHandler::HandlePlayerbotConsoleCommand,    "Syntax: .rndbot stats/update/reset/init/refresh\n.rndbot add/remove $name\nManage the random playerbots of the server. The results are written to the server console.", NULL },
         { "ahbot",          SEC_GAMEMASTER,     true,  &ChatHandler::HandleAhBotCommand,               "", NULL },
 #endif
 
