@@ -240,6 +240,12 @@ bool ChatHandler::HandleModifyHonorCommand(char* args)
         return false;
     }
 
+    // check online security
+    if (HasLowerSecurity(target))
+    {
+        return false;
+    }
+
     char* field = ExtractLiteralArg(&args);
     if (!field)
     {
@@ -309,6 +315,10 @@ bool ChatHandler::HandleModifyHonorCommand(char* args)
     else if (hasStringAbbr(field, "lifetimehonorablekills"))
     {
         target->SetUInt32Value(PLAYER_FIELD_LIFETIME_HONORABLE_KILLS, (uint32)amount);
+    }
+    else
+    {
+        return false;
     }
 
     PSendSysMessage(LANG_COMMAND_MODIFY_HONOR, field, target->GetName(), hasStringAbbr(field, "rank") ? amount : (uint32)amount);

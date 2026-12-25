@@ -88,11 +88,18 @@ bool ChatHandler::HandleComeToMeCommand(char* /*args*/)
  */
 bool ChatHandler::HandleRespawnCommand(char* /*args*/)
 {
-    Player* pl = m_session->GetPlayer();
+    // from the console the player chosen with .select player stands in for the GM
+    Player* pl = m_session ? m_session->GetPlayer() : getSelectedPlayer();
+    if (!pl)
+    {
+        SendSysMessage(LANG_NO_CHAR_SELECTED);
+        SetSentErrorMessage(true);
+        return false;
+    }
 
     // accept only explicitly selected target (not implicitly self targeting case)
     Unit* target = getSelectedUnit();
-    if (pl->GetSelectionGuid() && target)
+    if (m_session && pl->GetSelectionGuid() && target)
     {
         if (target->GetTypeId() != TYPEID_UNIT)
         {

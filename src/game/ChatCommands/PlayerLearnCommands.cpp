@@ -739,17 +739,10 @@ bool ChatHandler::HandleLearnAllGMCommand(char* /*args*/)
     static const char* gmSpellList[] =
     {
             "24347",                                            // Become A Fish, No Breath Bar
-            "35132",                                            // Visual Boom
-            "38488",                                            // Attack 4000-8000 AOE
-            "38795",                                            // Attack 2000 AOE + Slow Down 90%
             "15712",                                            // Attack 200
             "1852",                                             // GM Spell Silence
-            "31899",                                            // Kill
-            "31924",                                            // Kill
-            "29878",                                            // Kill My Self
             "26644",                                            // More Kill
 
-            "28550",                                            // Invisible 24
             "23452",                                            // Invisible + Target
             "0"
     };

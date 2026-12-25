@@ -637,7 +637,8 @@ int GetResetMailBitMask(char* args)
         return optionBitMask;
     }
 
-    return optionBitMask;
+    // unknown option: the caller must not take it for "no option"
+    return -1;
 }
 
 /**
@@ -662,6 +663,10 @@ bool ChatHandler::HandleResetMailCommand(char* args)
     char* firstArg = ExtractArg(&args);
 
     int optionBitMask = GetResetMailBitMask(firstArg);
+    if (optionBitMask < 0)
+    {
+        return false;
+    }
 
     // Get Select player Or if no selection, use Current player
     Player* player = getSelectedPlayer();
@@ -671,10 +676,10 @@ bool ChatHandler::HandleResetMailCommand(char* args)
         player = m_session->GetPlayer();
     }
 
-    uint8 totalDeletedMailCount = 0;
-    uint8 deletedGMMailCount = 0;
-    uint8 deletedCODMailCount = 0;
-    uint8 deletedFromMailCount = 0;
+    uint32 totalDeletedMailCount = 0;
+    uint32 deletedGMMailCount = 0;
+    uint32 deletedCODMailCount = 0;
+    uint32 deletedFromMailCount = 0;
 
     // Special chack if amil delete "from"
     // in order to retrieve player
