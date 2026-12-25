@@ -44,11 +44,15 @@
 
 
 
+#include <algorithm>
+#include <cstring>
 #include <string>
+#include <vector>
 #include "Chat.h"
 #include "Language.h"
 #include "WorldSession.h"
 #include "CommandMgr.h"
+#include "Util.h"
 #include "Database/DatabaseEnv.h"
 #include "WorldPacket.h"
 #include "Opcodes.h"
@@ -68,6 +72,183 @@
 #include "LuaEngine.h"
 #endif /* ENABLE_ELUNA */
 
+namespace
+{
+    // longer descriptions are cut, so that every command stays on one or two lines of the chat window
+    std::string::size_type const MAX_SHORT_HELP = 100;
+    // number of sub-command names shown behind a command group
+    size_t const MAX_GROUP_NAMES = 6;
+    // the client keeps about this many chat lines
+    size_t const MAX_SEARCH_RESULTS = 100;
+
+    std::string Trim(std::string const& str)
+    {
+        static char const blanks[] = " \t\r\n";
+        std::string::size_type const first = str.find_first_not_of(blanks);
+        return first == std::string::npos ? std::string() : str.substr(first, str.find_last_not_of(blanks) - first + 1);
+    }
+
+    /**
+     * @brief Reduces a help text to a one-line description.
+     *
+     * Help texts start with "Syntax: .command <arguments>", followed by the description. A few
+     * have the description behind " - " on the first line, or have no syntax line at all.
+     */
+    std::string GetShortHelp(std::string const& help)
+    {
+        std::string text;
+        std::string::size_type pos = 0;
+        while (pos < help.size() && text.empty())
+        {
+            std::string::size_type end = help.find('\n', pos);
+            if (end == std::string::npos)
+            {
+                end = help.size();
+            }
+
+            std::string const line = Trim(help.substr(pos, end - pos));
+            pos = end + 1;
+
+            // "Syntax: .command", also in translated texts, or a further line ".command"
+            std::string::size_type const colon = line.find(": .");
+            if (line.compare(0, 7, "Syntax:") == 0 || (colon != std::string::npos && colon < 24) || line.compare(0, 1, ".") == 0)
+            {
+                std::string::size_type const dash = line.find(" - ");
+                if (dash != std::string::npos)
+                {
+                    text = Trim(line.substr(dash + 3));
+                }
+            }
+            else
+            {
+                text = line;
+            }
+        }
+
+        // the first sentence is enough; a very short one is usually an abbreviation
+        for (std::string::size_type dot = text.find(". "); dot != std::string::npos; dot = text.find(". ", dot + 1))
+        {
+            if (dot >= 12)
+            {
+                text.erase(dot);
+                break;
+            }
+        }
+
+        if (text.size() > MAX_SHORT_HELP)
+        {
+            std::string::size_type cut = text.rfind(' ', MAX_SHORT_HELP);
+            if (cut == std::string::npos || cut == 0)
+            {
+                // do not cut a UTF-8 character in two
+                for (cut = MAX_SHORT_HELP; cut > 0 && (text[cut] & 0xC0) == 0x80; --cut) {}
+            }
+
+            text = text.substr(0, cut) + "...";
+        }
+        else if (!text.empty() && text[text.size() - 1] == '.')
+        {
+            text.erase(text.size() - 1);
+        }
+
+        return text;
+    }
+
+    bool CompareCommandNames(ChatCommand const* a, ChatCommand const* b)
+    {
+        return strcmp(a->Name, b->Name) < 0;
+    }
+}
+
+/**
+ * @brief Returns the help text of a command in the language of the session.
+ */
+std::string ChatHandler::GetCommandHelp(ChatCommand const& command)
+{
+    std::string helpText = command.Help;
+
+    // the console always uses the default text
+    if (m_session && !helpText.empty())
+    {
+        sCommandMgr.GetCommandHelpLocaleString(command.Id, m_session->GetSessionDbLocaleIndex(), &helpText);
+    }
+
+    return helpText;
+}
+
+/**
+ * @brief Collects the commands of a table that may be used here, sorted by name.
+ *
+ * Only for display: the order of the table itself decides which command an abbreviation means.
+ */
+std::vector<ChatCommand*> ChatHandler::GetSortedCommands(ChatCommand* table)
+{
+    std::vector<ChatCommand*> commands;
+    for (uint32 i = 0; table[i].Name != NULL; ++i)
+    {
+        // a sub-command without a name is the parent command itself
+        if (table[i].Name[0] && isAvailable(table[i]))
+        {
+            commands.push_back(&table[i]);
+        }
+    }
+
+    std::stable_sort(commands.begin(), commands.end(), CompareCommandNames);
+    return commands;
+}
+
+/**
+ * @brief Prints one line of a command list: the name and a short description.
+ *
+ * @param path The name to show, with the parent commands if needed.
+ * @param command The command.
+ */
+void ChatHandler::ShowCommandLine(std::string const& path, ChatCommand& command)
+{
+    std::string info;
+    if (command.ChildCommands)
+    {
+        // a command group has no help text of its own, unless it can be used without a sub-command
+        for (uint32 i = 0; command.ChildCommands[i].Name != NULL && info.empty(); ++i)
+        {
+            if (!command.ChildCommands[i].Name[0] && isAvailable(command.ChildCommands[i]))
+            {
+                info = GetShortHelp(GetCommandHelp(command.ChildCommands[i]));
+            }
+        }
+
+        std::vector<ChatCommand*> const childs = GetSortedCommands(command.ChildCommands);
+        std::string names;
+        for (size_t i = 0; i < childs.size() && i < MAX_GROUP_NAMES; ++i)
+        {
+            names += (i ? ", " : "") + std::string(childs[i]->Name);
+        }
+
+        if (childs.size() > MAX_GROUP_NAMES)
+        {
+            names += ", ...";
+        }
+
+        if (!names.empty())
+        {
+            info += (info.empty() ? "[" : " [") + names + "]";
+        }
+    }
+    else
+    {
+        info = GetShortHelp(GetCommandHelp(command));
+    }
+
+    // colours are for the chat window only
+    std::string line = m_session ? "    |cffffd100" + path + "|r" : "    " + path;
+    if (!info.empty())
+    {
+        line += " - " + info;
+    }
+
+    SendSysMessage(line.c_str());
+}
+
 /**
  * @brief Displays the available subcommands for a command table.
  *
@@ -77,33 +258,8 @@
  */
 bool ChatHandler::ShowHelpForSubCommands(ChatCommand* table, char const* cmd)
 {
-    std::string list;
-    for (uint32 i = 0; table[i].Name != NULL; ++i)
-    {
-        // must be available (ignore handler existence for show command with possible available subcommands
-        if (!isAvailable(table[i]))
-        {
-            continue;
-        }
-
-        if (m_session)
-        {
-            list += "\n    ";
-        }
-        else
-        {
-            list += "\n\r    ";
-        }
-
-        list += table[i].Name;
-
-        if (table[i].ChildCommands)
-        {
-            list += " ...";
-        }
-    }
-
-    if (list.empty())
+    std::vector<ChatCommand*> const commands = GetSortedCommands(table);
+    if (commands.empty())
     {
         return false;
     }
@@ -111,13 +267,106 @@ bool ChatHandler::ShowHelpForSubCommands(ChatCommand* table, char const* cmd)
     if (table == getCommandTable())
     {
         SendSysMessage(LANG_AVIABLE_CMD);
-        SendSysMessage(list.c_str());
     }
     else
     {
         PSendSysMessage(LANG_SUBCMDS_LIST, cmd);
-        SendSysMessage(list.c_str());
     }
+
+    for (std::vector<ChatCommand*>::const_iterator itr = commands.begin(); itr != commands.end(); ++itr)
+    {
+        ShowCommandLine((*itr)->Name, **itr);
+    }
+
+    return true;
+}
+
+/**
+ * @brief Collects the commands whose name or help text contains a word.
+ *
+ * @param table The command table to search, with all sub-commands.
+ * @param parent The name of the parent command with a trailing space, or an empty string.
+ * @param word The word to find, in lower case.
+ * @param byName Output: commands with the word in the name.
+ * @param byText Output: commands with the word in the help text only.
+ */
+void ChatHandler::SearchCommands(ChatCommand* table, std::string const& parent, std::wstring const& word, CommandSearchResults& byName, CommandSearchResults& byText)
+{
+    std::vector<ChatCommand*> const commands = GetSortedCommands(table);
+    for (std::vector<ChatCommand*>::const_iterator itr = commands.begin(); itr != commands.end(); ++itr)
+    {
+        ChatCommand* command = *itr;
+        std::string const path = parent + command->Name;
+
+        // the text of a command that also has sub-commands belongs to its nameless sub-command
+        std::string help = GetCommandHelp(*command);
+        if (command->ChildCommands)
+        {
+            for (uint32 i = 0; command->ChildCommands[i].Name != NULL; ++i)
+            {
+                if (!command->ChildCommands[i].Name[0] && isAvailable(command->ChildCommands[i]))
+                {
+                    help += GetCommandHelp(command->ChildCommands[i]);
+                }
+            }
+        }
+
+        if (Utf8FitTo(path, word))
+        {
+            byName.push_back(CommandSearchResults::value_type(path, command));
+        }
+        else if (Utf8FitTo(help, word))
+        {
+            byText.push_back(CommandSearchResults::value_type(path, command));
+        }
+
+        if (command->ChildCommands)
+        {
+            SearchCommands(command->ChildCommands, path + " ", word, byName, byText);
+        }
+    }
+}
+
+/**
+ * @brief Displays all commands whose name or help text contains a word.
+ *
+ * @param word The word to find.
+ * @return true if the word could be searched for; false if it is empty or no valid text.
+ */
+bool ChatHandler::ShowHelpForSearch(std::string const& word)
+{
+    std::string const search = Trim(word);
+    std::wstring wsearch;
+    if (search.empty() || !Utf8toWStr(search, wsearch))
+    {
+        return false;
+    }
+
+    wstrToLower(wsearch);
+
+    CommandSearchResults results;
+    CommandSearchResults byText;
+    SearchCommands(getCommandTable(), "", wsearch, results, byText);
+    results.insert(results.end(), byText.begin(), byText.end());
+
+    if (results.empty())
+    {
+        PSendSysMessage("No command found for '%s'.", search.c_str());
+        return true;
+    }
+
+    PSendSysMessage("Commands found for '%s': %u", search.c_str(), uint32(results.size()));
+    for (size_t i = 0; i < results.size(); ++i)
+    {
+        if (i == MAX_SEARCH_RESULTS)
+        {
+            PSendSysMessage("    ... and %u more. Try a longer word.", uint32(results.size() - i));
+            break;
+        }
+
+        ShowCommandLine(results[i].first, *results[i].second);
+    }
+
     return true;
 }
 
@@ -126,9 +375,10 @@ bool ChatHandler::ShowHelpForSubCommands(ChatCommand* table, char const* cmd)
  *
  * @param table The command table to search.
  * @param cmd The command path to resolve.
+ * @param parentName The command the table belongs to, if it is not the main table.
  * @return true if help content was shown; otherwise false.
  */
-bool ChatHandler::ShowHelpForCommand(ChatCommand* table, const char* cmd)
+bool ChatHandler::ShowHelpForCommand(ChatCommand* table, const char* cmd, char const* parentName /*= ""*/)
 {
     char const* oldCmd = cmd;
     ChatCommand* command = NULL;
@@ -169,21 +419,12 @@ bool ChatHandler::ShowHelpForCommand(ChatCommand* table, const char* cmd)
 
     if (command && !command->Help.empty())
     {
-        std::string helpText = command->Help;
-
-        // Attemp to localize help text if not in CLI mode
-        if (m_session)
-        {
-            int loc_idx = m_session->GetSessionDbLocaleIndex();
-            sCommandMgr.GetCommandHelpLocaleString(command->Id, loc_idx, &helpText);
-        }
-
-        SendSysMessage(helpText.c_str());
+        SendSysMessage(GetCommandHelp(*command).c_str());
     }
 
     if (childCommands)
     {
-        if (ShowHelpForSubCommands(childCommands, showCommand ? showCommand->Name : ""))
+        if (ShowHelpForSubCommands(childCommands, showCommand ? showCommand->Name : parentName))
         {
             return true;
         }
