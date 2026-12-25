@@ -215,6 +215,14 @@ bool ChatHandler::HandlePDumpLoadCommand(char* args)
             PSendSysMessage(LANG_ACCOUNT_CHARACTER_LIST_FULL, account_name.c_str(), account_id);
             SetSentErrorMessage(true);
             return false;
+        case DUMP_DB_VERSION_MISMATCH:
+            PSendSysMessage("%s was written with a different character database version and can't be loaded.", file);
+            SetSentErrorMessage(true);
+            return false;
+        case DUMP_DB_ERROR:
+            PSendSysMessage("The database rejected %s, no character has been created. See the server log for the SQL error.", file);
+            SetSentErrorMessage(true);
+            return false;
         default:
             PSendSysMessage(LANG_COMMAND_IMPORT_FAILED);
             SetSentErrorMessage(true);
