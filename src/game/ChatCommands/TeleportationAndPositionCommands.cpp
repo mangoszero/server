@@ -551,7 +551,7 @@ bool ChatHandler::HandleGroupgoCommand(char* args)
         PSendSysMessage(LANG_SUMMONING, plNameLink.c_str(), "");
         if (needReportToTarget(pl))
         {
-            ChatHandler(pl).PSendSysMessage(LANG_SUMMONED_BY, nameLink.c_str());
+            ChatHandler(pl).PSendSysMessage(LANG_SUMMONED_BY, GetNameLink().c_str());
         }
 
         // stop flight if need
@@ -1051,6 +1051,34 @@ bool ChatHandler::HandleGoCommand(char* args)
 }
 
 /**
+ * @brief Finds the height a z-less teleport command should land on.
+ *
+ * HandleGoHelper takes z as it is given, so that an explicit negative z on ".go xyz" is
+ * kept. The commands that only know x and y have to resolve the ground themselves.
+ *
+ * The coordinates are checked first: GetWaterOrGroundLevel indexes the terrain grid by
+ * x and y and crashes on values out of range.
+ *
+ * @return the water or ground level; 0 for bad coordinates or missing map data.
+ */
+static float GetGroundHeight(uint32 mapid, float x, float y)
+{
+    if (MapManager::IsValidMapCoord(mapid, x, y))
+    {
+        if (TerrainInfo const* terrain = sTerrainMgr.LoadTerrain(mapid))
+        {
+            float ground = terrain->GetWaterOrGroundLevel(x, y, MAX_HEIGHT);
+            if (ground > INVALID_HEIGHT)
+            {
+                return ground;
+            }
+        }
+    }
+
+    return 0.0f;
+}
+
+/**
  * @brief Handler for HandleGoXYCommand command.
  *
  * @param args Command arguments.
@@ -1078,29 +1106,7 @@ bool ChatHandler::HandleGoXYCommand(char* args)
         return false;
     }
 
-    // Resolve ground height so a z-less ".go xy" lands on the surface instead
-    // of at z=0. Validate the coordinates FIRST: GetWaterOrGroundLevel indexes
-    // the terrain grid by x/y and crashes on out-of-range values -- this is the
-    // very reason HandleGoHelper checks IsValidMapCoord before any Z work. The
-    // shared helper no longer ground-snaps (disabled in b4e2348e so explicit
-    // negative z on ".go xyz" is preserved), so we do it here, guarded twice:
-    // valid coords, then a valid height (GetWaterOrGroundLevel returns
-    // < INVALID_HEIGHT when there is no map data). Otherwise keep the previous
-    // z=0 fallback and let HandleGoHelper reject the bad input with its message.
-    float z = 0.0f;
-    if (MapManager::IsValidMapCoord(mapid, x, y))
-    {
-        if (TerrainInfo const* terrain = sTerrainMgr.LoadTerrain(mapid))
-        {
-            float ground = terrain->GetWaterOrGroundLevel(x, y, MAX_HEIGHT);
-            if (ground > INVALID_HEIGHT)
-            {
-                z = ground;
-            }
-        }
-    }
-
-    return HandleGoHelper(_player, mapid, x, y, z);
+    return HandleGoHelper(_player, mapid, x, y, GetGroundHeight(mapid, x, y));
 }
 
 /**
@@ -1205,7 +1211,7 @@ bool ChatHandler::HandleGoZoneXYCommand(char* args)
         return false;
     }
 
-    return HandleGoHelper(_player, mapEntry->MapID, x, y);
+    return HandleGoHelper(_player, mapEntry->MapID, x, y, GetGroundHeight(mapEntry->MapID, x, y));
 }
 
 /**
@@ -1240,7 +1246,7 @@ bool ChatHandler::HandleGoGridCommand(char* args)
     float x = (grid_x - CENTER_GRID_ID + 0.5f) * SIZE_OF_GRIDS;
     float y = (grid_y - CENTER_GRID_ID + 0.5f) * SIZE_OF_GRIDS;
 
-    return HandleGoHelper(_player, mapid, x, y);
+    return HandleGoHelper(_player, mapid, x, y, GetGroundHeight(mapid, x, y));
 }
 
 /** \brief Teleport the GM to the specified creature
@@ -1539,7 +1545,7 @@ bool ChatHandler::HandleGoObjectCommand(char* args)
             {
                 std::string name = pParam1;
                 WorldDatabase.escape_string(name);
-                QueryResult* result = WorldDatabase.PQuery("SELECT `guid` FROM `gameobject`, `gameobject_template` WHERE `gameobject`.`id` = `gameobject_template`.`entry` AND `gameobject_template`.`name `" _LIKE_ " " _CONCAT3_("'%%'", "'%s'", "'%%'"), name.c_str());
+                QueryResult* result = WorldDatabase.PQuery("SELECT `guid` FROM `gameobject`, `gameobject_template` WHERE `gameobject`.`id` = `gameobject_template`.`entry` AND `gameobject_template`.`name` " _LIKE_ " " _CONCAT3_("'%%'", "'%s'", "'%%'"), name.c_str());
                 if (!result)
                 {
                     SendSysMessage(LANG_COMMAND_GOOBJNOTFOUND);
@@ -2071,7 +2077,7 @@ bool ChatHandler::HandleTeleGroupCommand(char* args)
         PSendSysMessage(LANG_TELEPORTING_TO, plNameLink.c_str(), "", tele->name.c_str());
         if (needReportToTarget(pl))
         {
-            ChatHandler(pl).PSendSysMessage(LANG_TELEPORTED_TO_BY, nameLink.c_str());
+            ChatHandler(pl).PSendSysMessage(LANG_TELEPORTED_TO_BY, GetNameLink().c_str());
         }
 
         // stop flight if need

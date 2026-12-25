@@ -940,7 +940,7 @@ bool ChatHandler::HandleWpExportCommand(char* args)
     }
     else
     {
-        outfile << "INSERT INTO `" << table << "` (`" << key_field << "`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `waittime`) VALUES\n";
+        outfile << "INSERT INTO `" << table << "` (`" << key_field << "`, `pointid`, `location_x`, `location_y`, `location_z`, `waittime`) VALUES\n";
     }
 
     WaypointPath::const_iterator itr = wpPath->begin();
@@ -952,11 +952,15 @@ bool ChatHandler::HandleWpExportCommand(char* args)
         outfile << itr->second.x << ",";
         outfile << itr->second.y << ",";
         outfile << itr->second.z << ",";
-        outfile << itr->second.orientation << ",";
-        outfile << itr->second.delay << ",";
         if (wpOrigin != PATH_FROM_EXTERNAL)                 // Only for normal waypoints
         {
+            outfile << itr->second.orientation << ",";
+            outfile << itr->second.delay << ",";
             outfile << itr->second.script_id << ")";
+        }
+        else
+        {
+            outfile << itr->second.delay << ")";
         }
         if (countDown > 1)
         {

@@ -73,7 +73,18 @@ bool ChatHandler::HandleCharacterEraseCommand(char* args)
     if (target)
     {
         account_id = target->GetSession()->GetAccountId();
-        target->GetSession()->KickPlayer();
+
+        // the command still needs the player who typed it
+        if (m_session && m_session->GetPlayer() == target)
+        {
+            SendSysMessage("You cannot erase the character you are playing.");
+            SetSentErrorMessage(true);
+            return false;
+        }
+
+        // log the player out now and without saving: a save after the
+        // deletion would write the character back
+        sPlayerRegistry.Kick(target_guid);
     }
     else
     {
@@ -975,6 +986,12 @@ bool ChatHandler::HandleExploreCheatCommand(char* args)
         return false;
     }
 
+    // check online security
+    if (HasLowerSecurity(chr))
+    {
+        return false;
+    }
+
     if (flag != 0)
     {
         PSendSysMessage(LANG_YOU_SET_EXPLORE_ALL, GetNameLink(chr).c_str());
@@ -996,11 +1013,11 @@ bool ChatHandler::HandleExploreCheatCommand(char* args)
     {
         if (flag != 0)
         {
-            m_session->GetPlayer()->SetFlag(PLAYER_EXPLORED_ZONES_1 + i, 0xFFFFFFFF);
+            chr->SetFlag(PLAYER_EXPLORED_ZONES_1 + i, 0xFFFFFFFF);
         }
         else
         {
-            m_session->GetPlayer()->SetFlag(PLAYER_EXPLORED_ZONES_1 + i, 0);
+            chr->RemoveFlag(PLAYER_EXPLORED_ZONES_1 + i, 0xFFFFFFFF);
         }
     }
 
@@ -1771,6 +1788,7 @@ bool ChatHandler::HandleModifyTalentCommand(char* args)
     }
 
     target->SetFreeTalentPoints(tp);
+    PSendSysMessage("Free talent points of %s set to %i.", GetNameLink(target).c_str(), tp);
     return true;
 }
 

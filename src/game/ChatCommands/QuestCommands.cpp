@@ -202,6 +202,10 @@ bool ChatHandler::HandleQuestCompleteCommand(char* args)
         }
 
         uint32 curItemCount = player->GetItemCount(id, true);
+        if (curItemCount >= count)
+        {
+            continue;
+        }
 
         ItemPosCountVec dest;
         uint8 msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, id, count - curItemCount);
