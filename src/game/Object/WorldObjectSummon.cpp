@@ -227,6 +227,11 @@ GameObject* WorldObject::SummonGameObject(uint32 id, float x, float y, float z, 
     }
 
     pGameObj->SetRespawnTime(despwtime/IN_MILLISECONDS);
+    if (pGameObj->GetRespawnDelay())
+    {
+        // the timer ends the object's life; it is not the wait for a respawn, during which players can't see it
+        pGameObj->SetSpawnedByDefault(false);
+    }
 
     map->Add(pGameObj);
     pGameObj->AIM_Initialize();
